@@ -1,0 +1,45 @@
+# Takebooth settings. Copy to ~/.config/takebooth/config.toml (install.sh does this).
+# Anything left out uses the default shown here.
+
+data_dir = "~/takebooth"          # inbox/, work/ (previews), out/ (finished videos), takebooth.db
+
+[server]
+host = "0.0.0.0"                  # reachable from phones on your home network
+port = 8765
+
+[schedule]
+weekday = "Tue"                   # one release per week
+time = "18:00"                    # laptop's local time
+
+[audio]
+lufs = -14.0                      # loudness target used by YouTube/Instagram
+true_peak = -1.0
+
+[video]
+youtube_height = 1080             # 2160 for a 4K YouTube upload (slower renders)
+crf = 18                          # lower = better quality, bigger files
+preset = "veryfast"
+default_crop_x = 0.5              # 0 = left edge, 1 = right edge of the vertical crop
+default_clip_seconds = 45
+
+[slate]
+whisper_model = "small.en"        # "base.en" is faster on older laptops
+window = 7.0                      # seconds before each clap searched for "<song>, take <n>"
+songs_file = "~/takebooth/songs.txt"   # one title per line; improves song-name matching
+
+[caption]
+template = "{song}\n\n#jazzpiano #jazz #piano #livemusic"
+
+[meta]
+# Automatic posting of the vertical clip to Instagram (Reels) and a Facebook Page.
+# See README for how to get these values. Leave enabled = false until they work:
+#   ~/takebooth-venv/bin/python ~/takebooth-app/takebooth.py meta-check
+enabled = false
+graph_version = "v25.0"
+page_id = ""
+ig_user_id = ""
+page_token = ""                   # long-lived Page access token
+ig_token = ""                     # optional; defaults to page_token
+post_instagram = true
+post_facebook = true
+share_to_feed = true

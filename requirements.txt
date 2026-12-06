@@ -1,0 +1,5 @@
+numpy
+flask
+requests
+faster-whisper
+tomli; python_version < "3.11"
