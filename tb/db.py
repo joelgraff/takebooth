@@ -1,4 +1,4 @@
-"""SQLite state shared by the web server, worker and publisher."""
+"""SQLite state shared by the web server and worker."""
 import sqlite3
 import time
 
@@ -16,18 +16,23 @@ CREATE TABLE IF NOT EXISTS takes (
   id INTEGER PRIMARY KEY, session_id INTEGER, audio_id INTEGER, idx INTEGER,
   song TEXT, take_no INTEGER, slate TEXT, a_start REAL, a_end REAL,
   full_in REAL, full_out REAL, clip_in REAL, clip_out REAL, crop_x REAL,
-  caption TEXT, status TEXT DEFAULT 'new', proxy TEXT, coverage REAL);
+  caption TEXT, status TEXT DEFAULT 'new', proxy TEXT, coverage REAL, kdenlive TEXT);
 CREATE TABLE IF NOT EXISTS posts (
   id INTEGER PRIMARY KEY, take_id INTEGER, title TEXT, caption TEXT,
   full_in REAL, full_out REAL, clip_in REAL, clip_out REAL, crop_x REAL,
   slot TEXT, status TEXT DEFAULT 'rendering', error TEXT DEFAULT '',
-  youtube_file TEXT, vertical_file TEXT, ig_media_id TEXT, fb_video_id TEXT,
-  youtube_done INTEGER DEFAULT 0, tiktok_done INTEGER DEFAULT 0,
-  created TEXT, published_at TEXT);
+  youtube_file TEXT, vertical_file TEXT,
+  youtube_done INTEGER DEFAULT 0, ig_done INTEGER DEFAULT 0, fb_done INTEGER DEFAULT 0,
+  tiktok_done INTEGER DEFAULT 0, created TEXT, published_at TEXT);
 CREATE TABLE IF NOT EXISTS jobs (
   id INTEGER PRIMARY KEY, kind TEXT, ref INTEGER, status TEXT DEFAULT 'queued',
   message TEXT DEFAULT '', created TEXT, updated TEXT);
 """
+
+# columns added after the first release: (table, column, type)
+MIGRATIONS = [("takes", "kdenlive", "TEXT"),
+              ("posts", "ig_done", "INTEGER DEFAULT 0"),
+              ("posts", "fb_done", "INTEGER DEFAULT 0")]
 
 _path = None
 
@@ -38,6 +43,10 @@ def init(path):
     with conn() as c:
         c.executescript(SCHEMA)
         c.execute("PRAGMA journal_mode=WAL")
+        for table, col, typ in MIGRATIONS:
+            cols = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
+            if col not in cols:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
 
 
 def conn():

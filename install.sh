@@ -36,7 +36,7 @@ echo "== Background service"
 mkdir -p "$HOME/.config/systemd/user"
 cat > "$HOME/.config/systemd/user/takebooth.service" <<EOF
 [Unit]
-Description=Takebooth review page and release scheduler
+Description=Takebooth review page and worker
 After=network-online.target
 
 [Service]

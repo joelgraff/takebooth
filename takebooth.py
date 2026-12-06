@@ -4,14 +4,13 @@
   takebooth.py serve          run the review page (and the background worker/scheduler)
   takebooth.py scan           register new session folders in the inbox
   takebooth.py ingest DIR     analyze one folder now, in the foreground
-  takebooth.py publish-due    post any Instagram/Facebook clips whose time has come
-  takebooth.py meta-check     test the Instagram/Facebook tokens in config.toml
+  takebooth.py kdenlive DIR   (re)make Kdenlive projects for every take in an analyzed folder
 """
 import argparse
 import socket
 import sys
 
-from tb import analyze, config, db, meta, worker
+from tb import analyze, config, db, kdenlive, worker
 
 
 def lan_ip():
@@ -28,7 +27,7 @@ def lan_ip():
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", nargs="?", default="serve",
-                    choices=["serve", "scan", "ingest", "publish-due", "meta-check"])
+                    choices=["serve", "scan", "ingest", "kdenlive"])
     ap.add_argument("path", nargs="?")
     a = ap.parse_args()
 
@@ -43,7 +42,8 @@ def main():
         print(f"Inbox: {cfg.inbox}")
         create_app(cfg).run(host=host, port=port, threaded=True)
     elif a.cmd == "scan":
-        print(f"{worker.scan_inbox(cfg)} new session(s) queued; the server analyzes them.")
+        print(f"{worker.scan_inbox(cfg)} new session(s) moved to {cfg.projects}; "
+              "the server analyzes them (run scan again if a folder was still settling).")
     elif a.cmd == "ingest":
         if not a.path:
             sys.exit("usage: takebooth.py ingest FOLDER")
@@ -57,15 +57,13 @@ def main():
         for t in db.rows("SELECT * FROM takes WHERE session_id=? ORDER BY idx", sid):
             print(f"  {analyze.fmt(t['a_start'])}  {t['song']} - take {t['take_no']}"
                   f"  ({t['full_out'] - t['full_in']:.0f}s)  \"{t['slate']}\"")
-    elif a.cmd == "publish-due":
-        print(f"{meta.publish_due(cfg)} post(s) published")
-    elif a.cmd == "meta-check":
-        try:
-            for k, v in meta.check(cfg).items():
-                print(f"{k}: {v}  OK")
-        except meta.MetaError as e:
-            sys.exit(f"Problem: {e}")
-
+    elif a.cmd == "kdenlive":
+        from pathlib import Path
+        row = db.row("SELECT id FROM sessions WHERE folder=?", str(Path(a.path or ".").resolve()))
+        if not row:
+            sys.exit("That folder hasn't been analyzed yet (run: takebooth.py ingest FOLDER)")
+        for t in db.rows("SELECT id FROM takes WHERE session_id=? ORDER BY idx", row["id"]):
+            print(kdenlive.write_project(t["id"], cfg))
 
 if __name__ == "__main__":
     main()

@@ -1,101 +1,108 @@
 # Takebooth
 
-A weekly recording pipeline for solo/trio piano videos. It runs on a Linux laptop:
+A weekly recording pipeline for piano videos. It runs on a Linux laptop:
 
-1. **Record** a session: DJI camera for video, the condenser mic recorded on the laptop.
-2. **Drop** the files into a new folder in `~/takebooth/inbox/`.
-3. Takebooth **syncs** each camera file to the mic recording, **finds each take** from the
-   spoken slate + clap, and makes small preview videos.
-4. On his phone, he **reviews** the takes, sets the start/end of the full version and of the
-   short clip, picks the vertical framing, edits the caption and taps **Queue for release**.
-5. Each queued take is **rendered** twice: a 16:9 full version (YouTube) and a 9:16 clip
-   (Reels / Shorts / TikTok), both with clean, loudness-matched mic audio.
-6. One post per week goes out on schedule. Instagram and the Facebook Page are posted
-   **automatically** (once set up); YouTube and TikTok files and captions are ready on the
-   page to upload and schedule by hand.
+1. **Record** a session: the DJI camera for video, the piano's audio recorded on the laptop.
+2. **Copy** the files into a new folder in `~/takebooth/inbox/`. Once copying has finished, the
+   folder is moved to `~/takebooth/projects/` and processed there. The inbox only ever holds
+   things that haven't been processed yet.
+3. Takebooth **syncs** each camera file to the audio recording, **finds each take** from the
+   spoken slate and clap, and makes small preview videos.
+4. On a phone, **review** the takes and pick one of two paths for each:
+   - **Queue for release:** set the start/end of the full version and of the short clip, the
+     vertical framing and the caption. Takebooth renders a 16:9 full version (YouTube) and a
+     9:16 clip (Reels / Shorts / TikTok) with EQ'd, loudness-matched audio, and puts it in the
+     next weekly release slot.
+   - **Make Kdenlive project:** writes a ready-to-edit Kdenlive project into the session's
+     `edit/` folder with the camera footage and untouched piano audio already lined up.
+5. The **release queue** holds the finished files and captions. Upload them on the release day
+   (or schedule them ahead in each app), tick where each one went, and it moves to Posted.
 
 ## Recording routine
 
+Audio from the Roland: plug its USB port into the laptop and check `arecord -l`. If the piano
+shows up as a capture device, record from it directly (on some Roland models set the USB
+driver mode to *Generic* first). If it doesn't show up, run the piano's Line Out L/R into the
+audio interface instead (phantom power off). Record in Audacity (or any recorder) as a WAV,
+starting before the first take and stopping after the last.
+
 For every take:
 
-1. Start the laptop recording (once, at the beginning) and the camera.
+1. Start the camera (if it isn't already rolling).
 2. Say the slate clearly: **"Autumn Leaves, take two."**
 3. **Clap once**, sharply, then play.
 
-The clap marks the exact start of the take; the words before it name it. Keep the mic
-recording running for the whole session. The camera can run continuously or be stopped and
-started between takes; both work. Camera off for part of a take = black in that part.
+The clap marks the start of the take and the words before it name it. The camera can run
+the whole time or be stopped between takes. If the camera was off during part of a take,
+that part shows black.
 
-Add his repertoire to `~/takebooth/songs.txt` (one title per line) so slates like
-"Stella by Starlight" are matched exactly.
+Put the repertoire in `~/takebooth/songs.txt` (one title per line) so slates are matched
+to the exact titles.
 
-Afterwards copy the camera's `.MP4` files (the `.LRF` files can be skipped) and the audio
-recording into one new folder, e.g. `~/takebooth/inbox/2026-12-12/`. The page picks it up within
-a minute (or tap **Check for new**). The first session downloads the speech-recognition model.
+Afterwards copy the camera's `.MP4` files (skip the `.LRF` files) and the WAV into one new
+folder, e.g. `~/takebooth/inbox/2026-12-12/`. Takebooth waits until nothing in the folder has
+changed for about 15 seconds, then moves it to `projects/` and starts. The first session
+downloads the speech-recognition model.
 
-If the audio is recorded straight into the camera or phone (no separate recorder), just copy
-the video files; the camera's own audio is used.
+## Editing in Kdenlive
+
+**Make Kdenlive project** (on any take's page) writes into `projects/<session>/edit/`:
+
+- `NN-song-takeN.kdenlive`: V1 has the camera footage, A1 has the piano audio, both trimmed to
+  the take's start/end marks plus 2 seconds of handle on each side. The camera's own audio is
+  muted.
+- `NN-song-takeN_audio.wav`: the untouched piano audio for that range. It starts exactly on a
+  camera frame, so picture and sound are in sync.
+
+The project points at the camera files with relative paths (`../DJI_...MP4`), so the whole
+session folder can be copied to the desktop, or opened over a network share, and it still
+works. It's written in Kdenlive 23.08's format; newer versions convert it when they open it.
+
+From the command line: `takebooth.py kdenlive ~/takebooth/projects/2026-12-12` makes one
+for every take in a session.
+
+## Sound of the automatic renders
+
+`[audio] filters` in the config is an ffmpeg filter chain applied before levelling, so the
+automatic renders can match the EQ he likes in Audacity. For example:
+
+```toml
+filters = "highpass=f=35,equalizer=f=300:t=q:w=1.2:g=-2,equalizer=f=8000:t=h:w=2000:g=1.5"
+```
+
+`equalizer=f=<Hz>:t=q:w=<Q>:g=<dB>` is one bell band; add as many as needed, separated by
+commas. Kdenlive projects always get the untouched audio.
 
 ## Install
 
 ```bash
-unzip takebooth.zip && cd takebooth
-bash install.sh
+git clone https://github.com/joelgraff/takebooth
+cd takebooth && bash install.sh
 ```
 
 This installs ffmpeg, a Python environment in `~/takebooth-venv`, the app in
 `~/takebooth-app`, a config file at `~/.config/takebooth/config.toml`, and a background
-service that starts with the laptop. Then open `http://<laptop-ip>:8765` on a phone on the
-same Wi-Fi. If a firewall is on: `sudo ufw allow 8765/tcp`.
+service that starts with the laptop. Open `http://<laptop-ip>:8765` on a phone on the same
+Wi-Fi. If a firewall is on: `sudo ufw allow 8765/tcp`.
 
-The laptop must be awake at release time for the automatic Instagram/Facebook post. If it was
-asleep, the post goes out as soon as it wakes.
-
-Change the release day/time in the config, then `systemctl --user restart takebooth`.
-Individual release times can also be changed on the page.
-
-Useful commands:
+To update: `git pull && bash install.sh` (your config and recordings are left alone).
+After changing the config: `systemctl --user restart takebooth`.
 
 ```bash
-journalctl --user -u takebooth -f                     # live log
-~/takebooth-venv/bin/python ~/takebooth-app/takebooth.py ingest ~/takebooth/inbox/2026-12-12
+journalctl --user -u takebooth -f                      # live log
+~/takebooth-venv/bin/python ~/takebooth-app/takebooth.py ingest ~/takebooth/projects/2026-12-12
                                                         # analyze in the terminal, prints the takes
 ```
 
-## Automatic Instagram + Facebook posting (one-time setup)
+## Releases
 
-YouTube and TikTok lock videos uploaded by personal (unaudited) API apps to private, so those
-two stay manual. Meta's API works for your own accounts.
+One slot per week (`[schedule]` in the config, default Tuesday 18:00). Each queued take gets
+the next open slot; change a date on the page, or use the arrows to swap the order. When a
+slot passes, the post shows **due now**. Tick YouTube / Instagram / Facebook / TikTok as you
+post it; when all four are ticked (or you tap **Mark as posted**) it moves to Posted.
 
-1. His Instagram must be a **Professional (Creator) account linked to his Facebook Page**
-   (Instagram → Settings → Account type; link the Page in Accounts Center or Page settings).
-   You need to be an admin on the Page.
-2. At developers.facebook.com create an app (Business type). Add Facebook Login for Business,
-   plus the Instagram API with Facebook Login and Page management use cases. Your own
-   accounts can use the app in development mode; it doesn't need App Review.
-3. In **Graph API Explorer**, pick the app and generate a User token with:
-   `pages_show_list, pages_read_engagement, pages_manage_posts, instagram_basic,
-   instagram_content_publish, business_management`.
-4. Make it long-lived (Access Token Debugger → **Extend Access Token**), then in the explorer
-   with that token run `me/accounts` and copy the Page's `id` and `access_token`. A Page token
-   from a long-lived user token doesn't expire.
-5. Run `<page-id>?fields=instagram_business_account` and copy that `id` (the ig_user_id).
-6. Put `page_id`, `ig_user_id`, `page_token` in the config, then test:
-   ```bash
-   ~/takebooth-venv/bin/python ~/takebooth-app/takebooth.py meta-check
-   ```
-   When it prints the Page name and Instagram username, set `enabled = true` and
-   `systemctl --user restart takebooth`.
-
-Facebook reels must be 3 to 90 seconds; the page warns when a clip is longer.
-If Instagram calls fail with the Page token, put a long-lived user token in `ig_token`.
-
-## YouTube and TikTok (manual)
-
-Once a post shows **ready**, the files are on the page and also in `~/takebooth/out/`. Upload
-the full version and the vertical clip (as a Short) in YouTube Studio, and schedule them for the
-same release time; TikTok's website can schedule too. Tick **On YouTube / On TikTok** to keep
-track.
+Uploading is manual on purpose: YouTube and TikTok lock videos uploaded by personal
+(unaudited) API apps to private, so only Meta could be automated.
 
 ## If something's off
 
@@ -103,7 +110,7 @@ track.
   take and set the start/end marks around the part you want. You can queue the same take
   more than once with different marks.
 - **A false take:** tap **Skip this take**.
-- **Sync looks wrong:** run the `ingest` command above and check the confidence values in the
-  log; a clap at the start of each camera file makes sync certain.
-- **Clap detection too sensitive or deaf:** the thresholds are in `[slate]` (`rise_db`,
-  `above_floor_db`, `hf_lf_db`, `decay_db`), then **Re-analyze session**.
+- **Sync looks wrong:** run the `ingest` command above and look at each camera file's sync
+  confidence. A clap at the start of each camera file makes sync certain.
+- **Clap detection too sensitive or not sensitive enough:** adjust the thresholds in `[slate]`
+  (`rise_db`, `above_floor_db`, `hf_lf_db`, `decay_db`), then **Re-analyze session**.

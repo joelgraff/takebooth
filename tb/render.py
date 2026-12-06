@@ -34,7 +34,8 @@ def render_post(post_id, cfg, progress=lambda m: None):
     progress("Rendering full version: levelling audio")
     wav = media.temp_wav()
     try:
-        media.loudnorm_audio(audio["path"], audio["channel"], a0, a1, wav, a["lufs"], a["true_peak"])
+        media.loudnorm_audio(audio["path"], audio["channel"], a0, a1, wav, a["lufs"], a["true_peak"],
+                             a.get("filters", ""))
         yh = int(v["youtube_height"])
         yw = yh * 16 // 9
         vf = (f"scale={yw}:{yh}:force_original_aspect_ratio=decrease,"
@@ -52,7 +53,8 @@ def render_post(post_id, cfg, progress=lambda m: None):
     progress("Rendering vertical clip: levelling audio")
     wav = media.temp_wav()
     try:
-        media.loudnorm_audio(audio["path"], audio["channel"], a0, a1, wav, a["lufs"], a["true_peak"])
+        media.loudnorm_audio(audio["path"], audio["channel"], a0, a1, wav, a["lufs"], a["true_peak"],
+                             a.get("filters", ""))
         if W * 16 > H * 9:
             cw = int(H * 9 / 16) // 2 * 2
             cx = int((W - cw) * min(max(post["crop_x"], 0.0), 1.0)) // 2 * 2

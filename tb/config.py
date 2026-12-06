@@ -12,7 +12,7 @@ DEFAULTS = {
     "data_dir": "~/takebooth",
     "server": {"host": "0.0.0.0", "port": 8765},
     "schedule": {"weekday": "Tue", "time": "18:00"},
-    "audio": {"lufs": -14.0, "true_peak": -1.0},
+    "audio": {"lufs": -14.0, "true_peak": -1.0, "filters": ""},
     "video": {
         "youtube_height": 1080,
         "crf": 18,
@@ -33,17 +33,6 @@ DEFAULTS = {
         "decay_db": 12.0,
     },
     "caption": {"template": "{song}\n\n#jazzpiano #jazz #piano #livemusic"},
-    "meta": {
-        "enabled": False,
-        "graph_version": "v25.0",
-        "page_id": "",
-        "ig_user_id": "",
-        "page_token": "",
-        "ig_token": "",
-        "post_instagram": True,
-        "post_facebook": True,
-        "share_to_feed": True,
-    },
 }
 
 
@@ -67,6 +56,10 @@ class Config(dict):
     @property
     def inbox(self):
         return self.data / "inbox"
+
+    @property
+    def projects(self):
+        return self.data / "projects"
 
     @property
     def work(self):
@@ -100,6 +93,6 @@ def load():
         with open(p, "rb") as f:
             user = tomllib.load(f)
     cfg = Config(_merge(DEFAULTS, user))
-    for d in (cfg.data, cfg.inbox, cfg.work, cfg.out):
+    for d in (cfg.data, cfg.inbox, cfg.projects, cfg.work, cfg.out):
         d.mkdir(parents=True, exist_ok=True)
     return cfg

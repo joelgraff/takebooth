@@ -159,14 +159,17 @@ def video_inputs(pieces, W, H, fps):
     return args, ";".join(filt)
 
 
-def loudnorm_audio(audio_path, channel, a0, a1, out_wav, lufs, tp):
-    """Two-pass EBU R128 normalization of audio-time [a0,a1] into a 48k stereo wav."""
+def loudnorm_audio(audio_path, channel, a0, a1, out_wav, lufs, tp, filters=""):
+    """Optional EQ/filters, then two-pass EBU R128 normalization of audio-time [a0,a1]
+    into a 48k stereo wav."""
     dur = a1 - a0
     src = ["-ss", f"{max(a0, 0):.4f}", "-i", audio_path, "-t", f"{dur:.4f}", "-vn"]
     pre = channel_filter(channel)
     if a0 < 0:
         pre += f"adelay={int(-a0 * 1000)}:all=1,"
     pre += "apad,"
+    if filters.strip():
+        pre += filters.strip().strip(",") + ","
     r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-nostdin", *src, "-af",
                         f"{pre}loudnorm=I={lufs}:TP={tp}:LRA=11:print_format=json",
                         "-f", "null", "-"], capture_output=True, text=True)

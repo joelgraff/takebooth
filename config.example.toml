@@ -1,7 +1,7 @@
 # Takebooth settings. Copy to ~/.config/takebooth/config.toml (install.sh does this).
 # Anything left out uses the default shown here.
 
-data_dir = "~/takebooth"          # inbox/, work/ (previews), out/ (finished videos), takebooth.db
+data_dir = "~/takebooth"          # inbox/, projects/, work/ (previews), out/ (finished videos)
 
 [server]
 host = "0.0.0.0"                  # reachable from phones on your home network
@@ -14,6 +14,11 @@ time = "18:00"                    # laptop's local time
 [audio]
 lufs = -14.0                      # loudness target used by YouTube/Instagram
 true_peak = -1.0
+# EQ / processing for the automatic renders, as an ffmpeg audio filter chain, applied before
+# levelling. Empty = untouched. Example: trim rumble, soften boxiness, add a little air:
+#   filters = "highpass=f=35,equalizer=f=300:t=q:w=1.2:g=-2,equalizer=f=8000:t=h:w=2000:g=1.5"
+# Kdenlive projects always get the untouched audio.
+filters = ""
 
 [video]
 youtube_height = 1080             # 2160 for a 4K YouTube upload (slower renders)
@@ -29,17 +34,3 @@ songs_file = "~/takebooth/songs.txt"   # one title per line; improves song-name 
 
 [caption]
 template = "{song}\n\n#jazzpiano #jazz #piano #livemusic"
-
-[meta]
-# Automatic posting of the vertical clip to Instagram (Reels) and a Facebook Page.
-# See README for how to get these values. Leave enabled = false until they work:
-#   ~/takebooth-venv/bin/python ~/takebooth-app/takebooth.py meta-check
-enabled = false
-graph_version = "v25.0"
-page_id = ""
-ig_user_id = ""
-page_token = ""                   # long-lived Page access token
-ig_token = ""                     # optional; defaults to page_token
-post_instagram = true
-post_facebook = true
-share_to_feed = true

@@ -4,12 +4,12 @@ from pathlib import Path
 
 from flask import Flask, abort, jsonify, request, send_file
 
-from . import db, meta, render, schedule, worker
+from . import db, render, schedule, worker
 
 STATIC = Path(__file__).parent / "static"
 
 TAKE_FIELDS = {"song", "caption", "full_in", "full_out", "clip_in", "clip_out", "crop_x", "status"}
-POST_FIELDS = {"slot", "caption", "title", "youtube_done", "tiktok_done"}
+POST_FIELDS = {"slot", "caption", "title", "youtube_done", "ig_done", "fb_done", "tiktok_done"}
 
 
 def create_app(cfg):
@@ -24,9 +24,8 @@ def create_app(cfg):
         jobs = db.rows("SELECT * FROM jobs WHERE status IN ('queued','running') ORDER BY id")
         failed = db.rows("SELECT * FROM jobs WHERE status='failed' ORDER BY id DESC LIMIT 1")
         return jsonify(jobs=jobs, last_failed=failed[0] if failed else None,
-                       meta_enabled=bool(cfg["meta"]["enabled"]),
                        schedule=f"{cfg['schedule']['weekday']} {cfg['schedule']['time']}",
-                       inbox=str(cfg.inbox))
+                       inbox=str(cfg.inbox), waiting=worker.pending_inbox(cfg))
 
     @app.post("/api/scan")
     def scan():
@@ -114,14 +113,23 @@ def create_app(cfg):
         db.update("posts", other, slot=a["slot"])
         return jsonify(ok=True)
 
-    @app.post("/api/posts/<int:pid>/publish")
-    def publish_now(pid):
-        p = db.row("SELECT * FROM posts WHERE id=?", pid)
-        if not cfg["meta"]["enabled"]:
-            abort(400, "Instagram/Facebook posting isn't set up yet (see README).")
-        if p["status"] not in ("ready", "failed"):
-            abort(400, f"Post is {p['status']}.")
-        worker.add("publish", pid)
+    @app.post("/api/posts/<int:pid>/posted")
+    def mark_posted(pid):
+        posted = bool((request.json or {}).get("posted", True))
+        if posted:
+            db.update("posts", pid, status="published", published_at=db.now())
+        else:
+            db.update("posts", pid, status="ready", published_at=None)
+        return jsonify(ok=True)
+
+    @app.post("/api/takes/<int:tid>/kdenlive")
+    def make_kdenlive(tid):
+        t = db.row("SELECT * FROM takes WHERE id=?", tid)
+        if not t:
+            abort(404)
+        if (t["coverage"] or 0) < 0.01:
+            abort(400, "No camera footage for this take.")
+        worker.add("kdenlive", tid)
         return jsonify(ok=True)
 
     @app.post("/api/posts/<int:pid>/retry")
@@ -129,8 +137,6 @@ def create_app(cfg):
         p = db.row("SELECT * FROM posts WHERE id=?", pid)
         if p["status"] == "render_failed":
             worker.add("render", pid)
-        elif p["status"] == "failed":
-            db.update("posts", pid, status="ready", error="")
         return jsonify(ok=True)
 
     @app.delete("/api/posts/<int:pid>")
@@ -138,8 +144,8 @@ def create_app(cfg):
         p = db.row("SELECT * FROM posts WHERE id=?", pid)
         if not p:
             abort(404)
-        if p["status"] in ("publishing", "published"):
-            abort(400, "Already published.")
+        if p["status"] == "published":
+            abort(400, "Already posted.")
         render.delete_files(p)
         db.execute("DELETE FROM posts WHERE id=?", pid)
         return jsonify(ok=True)

@@ -1,36 +1,79 @@
-"""Background work: ingest sessions, render posts, publish on schedule."""
+"""Background work: pick up new sessions from the inbox, analyze them, render, make
+Kdenlive projects."""
 import shutil
 import threading
 import time
 import traceback
 from pathlib import Path
 
-from . import analyze, db, media, meta, render
+from . import analyze, db, kdenlive, media, render
 
 _wake = threading.Event()
+_seen = {}            # inbox path -> (signature, first time seen with that signature)
+SETTLE = 15           # seconds a new folder must sit unchanged before it's picked up
+
+
+def _signature(p):
+    files = [p] if p.is_file() else [f for f in p.rglob("*") if f.is_file()]
+    st = [f.stat() for f in files]
+    return (len(st), sum(s.st_size for s in st), max((s.st_mtime for s in st), default=0))
+
+
+def _settled(p):
+    """True once a path has stopped changing (so we never grab a half-copied folder)."""
+    sig = _signature(p)
+    now = time.time()
+    prev = _seen.get(str(p))
+    if not prev or prev[0] != sig:
+        _seen[str(p)] = (sig, now)
+        return False
+    return sig[0] > 0 and now - prev[1] >= SETTLE
+
+
+def _unique(dest):
+    if not dest.exists():
+        return dest
+    n = 2
+    while dest.with_name(f"{dest.name}-{n}").exists():
+        n += 1
+    return dest.with_name(f"{dest.name}-{n}")
 
 
 def scan_inbox(cfg):
-    """Register new session folders in the inbox. Loose files get their own dated folder."""
+    """Move settled session folders out of the inbox into projects/ and queue them.
+    Loose media files dropped straight into the inbox become a dated session folder."""
     inbox = cfg.inbox
+    added = 0
     loose = [p for p in inbox.iterdir() if p.is_file() and not p.name.startswith(".")
              and p.suffix.lower() in media.VIDEO_EXT | media.AUDIO_EXT]
-    if loose:
-        d = inbox / time.strftime("%Y-%m-%d %H%M")
-        d.mkdir(exist_ok=True)
+    if loose and all([_settled(p) for p in loose]):
+        d = _unique(cfg.projects / time.strftime("%Y-%m-%d"))
+        d.mkdir(parents=True)
         for p in loose:
             shutil.move(str(p), d / p.name)
-    known = {r["folder"] for r in db.rows("SELECT folder FROM sessions")}
-    added = 0
-    for d in sorted(p for p in inbox.iterdir() if p.is_dir() and not p.name.startswith(".")):
-        if str(d) in known:
-            continue
-        sid = db.insert("sessions", name=d.name, folder=str(d), status="queued", created=db.now())
-        db.add_job("ingest", sid)
+            _seen.pop(str(p), None)
+        _register(d)
         added += 1
-    if added:
-        _wake.set()
+    for d in sorted(p for p in inbox.iterdir() if p.is_dir() and not p.name.startswith(".")):
+        if not _settled(d):
+            continue
+        dest = _unique(cfg.projects / d.name)
+        shutil.move(str(d), dest)
+        _seen.pop(str(d), None)
+        _register(dest)
+        added += 1
     return added
+
+
+def _register(folder):
+    sid = db.insert("sessions", name=folder.name, folder=str(folder), status="queued",
+                    created=db.now())
+    add("ingest", sid)
+
+
+def pending_inbox(cfg):
+    """Names of things in the inbox that are still being copied / waiting to settle."""
+    return sorted(p.name for p in cfg.inbox.iterdir() if not p.name.startswith("."))
 
 
 def add(kind, ref):
@@ -62,16 +105,14 @@ def _run_job(job, cfg):
         except Exception as e:
             db.update("posts", job["ref"], status="render_failed", error=str(e)[-500:])
             raise
-    elif job["kind"] == "publish":
-        _, changed = db.execute(
-            "UPDATE posts SET status='publishing' WHERE id=? AND status IN ('ready','failed')",
-            job["ref"])
-        if changed:
-            try:
-                meta.publish_post(job["ref"], cfg, progress)
-            except Exception as e:
-                db.update("posts", job["ref"], status="failed", error=str(e)[:500])
-                raise
+    elif job["kind"] == "kdenlive":
+        progress("Making Kdenlive project")
+        db.update("takes", job["ref"], kdenlive="pending")
+        try:
+            kdenlive.write_project(job["ref"], cfg)
+        except Exception:
+            db.update("takes", job["ref"], kdenlive=None)
+            raise
 
 
 def job_loop(cfg):
@@ -94,24 +135,22 @@ def job_loop(cfg):
                        str(e)[-500:], db.now(), job["id"])
 
 
-def schedule_loop(cfg):
+def inbox_loop(cfg):
     while True:
         try:
             scan_inbox(cfg)
-            meta.publish_due(cfg)
         except Exception:
             traceback.print_exc()
-        time.sleep(60)
+        time.sleep(10)
 
 
 def recover():
-    """After a restart: requeue interrupted jobs; flag interrupted publishes for a manual look."""
+    """After a restart, requeue anything that was interrupted."""
     db.execute("UPDATE jobs SET status='queued' WHERE status='running'")
-    db.execute("UPDATE posts SET status='failed', error='Interrupted while publishing - check "
-               "Instagram/Facebook before retrying' WHERE status='publishing'")
+    db.execute("UPDATE takes SET kdenlive=NULL WHERE kdenlive='pending'")
 
 
 def start(cfg):
     recover()
     threading.Thread(target=job_loop, args=(cfg,), daemon=True).start()
-    threading.Thread(target=schedule_loop, args=(cfg,), daemon=True).start()
+    threading.Thread(target=inbox_loop, args=(cfg,), daemon=True).start()
