@@ -1,0 +1,36 @@
+# Takebooth settings. Copy to ~/.config/takebooth/config.toml (install.sh does this).
+# Anything left out uses the default shown here.
+
+data_dir = "~/takebooth"          # inbox/, projects/, work/ (previews), out/ (finished videos)
+
+[server]
+host = "0.0.0.0"                  # reachable from phones on your home network
+port = 8765
+
+[schedule]
+weekday = "Tue"                   # one release per week
+time = "18:00"                    # laptop's local time
+
+[audio]
+lufs = -14.0                      # loudness target used by YouTube/Instagram
+true_peak = -1.0
+# EQ / processing for the automatic renders, as an ffmpeg audio filter chain, applied before
+# levelling. Empty = untouched. Example: trim rumble, soften boxiness, add a little air:
+#   filters = "highpass=f=35,equalizer=f=300:t=q:w=1.2:g=-2,equalizer=f=8000:t=h:w=2000:g=1.5"
+# Kdenlive projects always get the untouched audio.
+filters = ""
+
+[video]
+youtube_height = 1080             # 2160 for a 4K YouTube upload (slower renders)
+crf = 18                          # lower = better quality, bigger files
+preset = "veryfast"
+default_crop_x = 0.5              # 0 = left edge, 1 = right edge of the vertical crop
+default_clip_seconds = 45
+
+[slate]
+whisper_model = "small.en"        # "base.en" is faster on older laptops
+window = 7.0                      # seconds before each clap searched for "<song>, take <n>"
+songs_file = "~/takebooth/songs.txt"   # one title per line; improves song-name matching
+
+[caption]
+template = "{song}\n\n#jazzpiano #jazz #piano #livemusic"
