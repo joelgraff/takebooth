@@ -36,4 +36,12 @@ window = 7.0                      # seconds before each clap searched for "<song
 songs_file = "~/takebooth/songs.txt"   # one title per line; improves song-name matching
 
 [caption]
-template = "{song}\n\n#jazzpiano #jazz #piano #livemusic"
+template = "{song}"               # each take's description, shared by all its videos
+
+# Starting tag line per platform, added when you copy a caption from the release queue.
+# Change them later on the release-queue page. Instagram allows 5 hashtags per post.
+[caption.tags]
+youtube = "#jazzpiano #piano #livemusic"
+instagram = "#jazzpiano #jazz #piano #livemusic"
+facebook = "#jazzpiano"
+tiktok = "jazz piano #jazzpiano #piano"

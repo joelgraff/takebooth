@@ -18,8 +18,11 @@ A weekly recording pipeline for piano videos. It runs on a Linux laptop:
      loudness-matched audio into the next weekly release slot, to post together.
    - **Make Kdenlive project:** writes a ready-to-edit Kdenlive project into the session's
      `edit/` folder with the camera footage and untouched piano audio already lined up.
-5. The **release queue** holds the finished files and captions. Upload them on the release day
-   (or schedule them ahead in each app), tick where each one went, and it moves to Posted.
+5. The **release queue** holds the finished files and captions. **Copy caption for** YouTube,
+   Instagram, Facebook or TikTok gives the take's caption plus that platform's tag line (set
+   under **Platform tags** at the bottom of the queue; Instagram allows 5 hashtags). Upload on
+   the release day (or schedule them ahead in each app), tick where each one went, and it moves
+   to Posted.
 
 ## Recording routine
 

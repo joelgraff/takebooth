@@ -33,7 +33,17 @@ DEFAULTS = {
         "hf_lf_db": -12.0,
         "decay_db": 12.0,
     },
-    "caption": {"template": "{song}\n\n#jazzpiano #jazz #piano #livemusic"},
+    # template: each take's description. tags: the starting tag line per platform, added when a
+    # caption is copied from the release queue (and editable there).
+    "caption": {
+        "template": "{song}",
+        "tags": {
+            "youtube": "#jazzpiano #piano #livemusic",
+            "instagram": "#jazzpiano #jazz #piano #livemusic",
+            "facebook": "#jazzpiano",
+            "tiktok": "jazz piano #jazzpiano #piano",
+        },
+    },
 }
 
 

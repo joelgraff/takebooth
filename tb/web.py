@@ -7,7 +7,7 @@ from flask import Flask, abort, jsonify, request, send_file
 
 import json
 
-from . import db, recording, render, schedule, videos, worker
+from . import captions, db, recording, render, schedule, videos, worker
 
 STATIC = Path(__file__).parent / "static"
 
@@ -177,9 +177,22 @@ def create_app(cfg):
 
     @app.get("/api/posts")
     def posts():
-        return jsonify([videos.public(p) for p in db.rows(
-            """SELECT p.*, t.song, t.take_no, t.session_id FROM posts p
-               LEFT JOIN takes t ON t.id=p.take_id ORDER BY p.slot""")])
+        lines = captions.tags(cfg)
+        return jsonify([videos.public(p) | {"captions": captions.for_post(p["caption"], lines)}
+                        for p in db.rows("""SELECT p.*, t.song, t.take_no, t.session_id FROM posts p
+                                            LEFT JOIN takes t ON t.id=p.take_id ORDER BY p.slot""")])
+
+    @app.get("/api/settings/tags")
+    def get_tags():
+        return jsonify(tags=captions.tags(cfg), platforms=captions.PLATFORMS, limits=captions.LIMITS)
+
+    @app.patch("/api/settings/tags")
+    def set_tags():
+        try:
+            lines = captions.save_tags(cfg, (request.json or {}).get("tags"))
+        except ValueError as e:
+            abort(400, str(e))
+        return jsonify(tags=lines, platforms=captions.PLATFORMS, limits=captions.LIMITS)
 
     @app.patch("/api/posts/<int:pid>")
     def edit_post(pid):

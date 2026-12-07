@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS posts (
   youtube_file TEXT, vertical_file TEXT,
   youtube_done INTEGER DEFAULT 0, ig_done INTEGER DEFAULT 0, fb_done INTEGER DEFAULT 0,
   tiktok_done INTEGER DEFAULT 0, created TEXT, published_at TEXT);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS jobs (
   id INTEGER PRIMARY KEY, kind TEXT, ref INTEGER, status TEXT DEFAULT 'queued',
   message TEXT DEFAULT '', created TEXT, updated TEXT);

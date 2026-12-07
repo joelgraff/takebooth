@@ -406,6 +406,8 @@ async function viewEdit() {
         <button class="btn small newvid" onclick="addVideo()">+ New video</button>
         <label class="f" for="cap">Caption, shared by all videos</label>
         <textarea id="cap" oninput="T.caption=this.value; save()">${esc(T.caption)}</textarea>
+        <p class="muted" style="margin:4px 0 0">Each platform's tags are added when you copy the caption from the
+          release queue. A custom caption replaces this one for that video.</p>
         <div class="sec"><label class="f">Edit it yourself</label>
           <div class="row wrap"><button class="btn small" onclick="makeKdenlive()" ${noVideo ? "disabled" : ""}>
             ${T.kdenlive && T.kdenlive !== "pending" ? "Remake Kdenlive project" : "Make Kdenlive project"}</button>
@@ -470,7 +472,7 @@ function renderVideos() {
       ${timeRow("start", "Start")}${timeRow("end", "End")}
       <div class="warn" id="vwarn"></div>
       <label class="row owncap"><input type="checkbox" ${x.caption !== null ? "checked" : ""}
-        onchange="ownCaption(this.checked)"> Own caption for this video</label>
+        onchange="ownCaption(this.checked)"> Custom caption</label>
       ${x.caption !== null ? `<textarea id="vcap" oninput="cur().caption=this.value; save()">${esc(x.caption)}</textarea>` : ""}
       <div class="row between" style="margin-top:10px">
         <button class="btn small" onclick="playVideo()">▶ Play this video</button>
@@ -624,8 +626,10 @@ function niceSlot(s) {
   return d.toLocaleString(undefined, {weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
 }
 const PLATFORMS = [["youtube_done", "YouTube"], ["ig_done", "Instagram"], ["fb_done", "Facebook"], ["tiktok_done", "TikTok"]];
+let tagsOpen = false;
+const PLATFORM_ORDER = ["youtube", "instagram", "facebook", "tiktok"];
 async function viewQueue() {
-  const posts = await api("/api/posts");
+  const [posts, tagInfo] = await Promise.all([api("/api/posts"), api("/api/settings/tags")]);
   const up = posts.filter(p => p.status !== "published"), done = posts.filter(p => p.status === "published").reverse();
   const now = new Date();
   const chip = p => p.status === "rendering" ? `<span class="chip acc">rendering</span>`
@@ -649,12 +653,21 @@ async function viewQueue() {
           <span class="muted" style="min-width:118px">${videoName(p.videos, n)} · ${dur(x.end - x.start)}</span>
           <a class="btn small" href="/media/post/${p.id}/${n + 1}?dl=1">⬇ Download</a>
           <a class="btn small" href="/media/post/${p.id}/${n + 1}" target="_blank">▶ Watch</a>
-          <button class="btn small" onclick="copyCap(${p.id}, ${n})">Copy caption</button></div>`).join("")}
+          ${x.caption != null ? `<button class="btn small" onclick="copyCustom(${p.id}, ${n})">Copy custom caption</button>` : ""}
+          </div>`).join("")}
+        <div class="row wrap" style="margin-top:10px"><span class="muted">Copy caption for</span>
+          ${PLATFORM_ORDER.map(k => [k, p.captions[k]]).map(([k, c]) => `<button class="btn small" onclick="copyFor(${p.id}, '${k}')"
+            ${c.limit && c.tags > c.limit ? `title="${c.tags} hashtags; ${tagInfo.platforms[k]} allows ${c.limit}"` : ""}>
+            ${tagInfo.platforms[k]}${c.limit && c.tags > c.limit ? ` <span class="warn">· ${c.tags} tags</span>` : ""}</button>`).join("")}
+          <button class="btn small" onclick="copyTitle(${p.id})">YouTube title</button></div>
         <div class="row wrap" style="margin-top:8px; gap:14px">
           ${PLATFORMS.map(([k, n]) => `<label class="row"><input type="checkbox" ${p[k] ? "checked" : ""}
             onchange="tick(${p.id}, '${k}', this.checked)"> ${n}</label>`).join("")}</div>` : ""}
-      <details style="margin-top:8px"><summary class="muted">Caption &amp; more</summary>
-        ${p.status !== "published" ? `<textarea onchange="editPost(${p.id}, {caption: this.value})">${esc(p.caption)}</textarea>` : ""}
+      <details style="margin-top:8px"><summary class="muted">Title, caption &amp; more</summary>
+        ${p.status !== "published" ? `<label class="f">Title (YouTube)</label>
+          <input type="text" value="${esc(p.title)}" onchange="editPost(${p.id}, {title: this.value})">
+          <label class="f">Caption, before each platform's tags</label>
+          <textarea onchange="editPost(${p.id}, {caption: this.value})">${esc(p.caption)}</textarea>` : ""}
         <div class="row wrap" style="margin-top:8px">
           ${p.status === "ready" ? `<button class="btn small" onclick="markPosted(${p.id}, true)">Mark as posted</button>` : ""}
           ${p.status === "published" ? `<button class="btn small" onclick="markPosted(${p.id}, false)">Back to queue</button>` : ""}
@@ -662,13 +675,33 @@ async function viewQueue() {
           ${p.status !== "published" ? `<button class="btn small danger" onclick="removePost(${p.id})">Remove from queue</button>` : ""}
         </div></details>
     </div>`;
-  window._posts = posts;
+  window._posts = posts; window._platforms = tagInfo.platforms;
   $("#main").innerHTML = `
     <h2>Coming up</h2>
     ${up.length ? up.map(card).join("") : `<div class="empty">Nothing queued. Open a session and queue a take.</div>`}
     ${up.length ? `<p class="muted">Upload each one on its release day (or schedule it ahead in YouTube Studio,
       Meta Business Suite and TikTok), then tick where it went. It moves to Posted once all four are ticked.</p>` : ""}
-    ${done.length ? `<h2>Posted</h2>${done.map(card).join("")}` : ""}`;
+    ${done.length ? `<h2>Posted</h2>${done.map(card).join("")}` : ""}
+    <details class="card" style="margin-top:18px" ${tagsOpen ? "open" : ""} ontoggle="tagsOpen = this.open">
+      <summary><b>Platform tags</b> <span class="muted">· added to each caption you copy</span></summary>
+      ${PLATFORM_ORDER.map(k => [k, tagInfo.platforms[k]]).map(([k, name]) => `
+        <label class="f" for="tag_${k}">${name} <span id="tagn_${k}"></span></label>
+        <input type="text" id="tag_${k}" value="${esc(tagInfo.tags[k])}" autocomplete="off"
+          oninput="countTags('${k}', this.value, ${tagInfo.limits[k] ?? "null"})" onchange="saveTags('${k}', this.value)">`).join("")}
+      <p class="muted">Instagram allows 5 hashtags per post (most reports since December 2025). YouTube shows up to 3 next
+        to the title and ignores them all if there are too many. On TikTok, plain words such as “jazz piano” help search
+        as much as hashtags. Hashtags already in a caption aren't repeated.</p>
+    </details>`;
+  for (const k of PLATFORM_ORDER) countTags(k, tagInfo.tags[k], tagInfo.limits[k] ?? null);
+}
+function countTags(k, value, limit) {
+  const n = (value.match(/#\w+/g) || []).length, el = $(`#tagn_${k}`);
+  el.textContent = `· ${n} hashtag${n === 1 ? "" : "s"}${limit && n > limit ? ` — over the ${limit} allowed` : ""}`;
+  el.className = limit && n > limit ? "warn" : "muted";
+}
+async function saveTags(k, value) {
+  await api("/api/settings/tags", {method: "PATCH", json: {tags: {[k]: value}}});
+  toast("Tags saved"); tagsOpen = true; render();
 }
 async function tick(id, key, on) {
   await api(`/api/posts/${id}`, {method: "PATCH", json: {[key]: on ? 1 : 0}});
@@ -678,14 +711,26 @@ async function tick(id, key, on) {
 async function markPosted(id, on) { await api(`/api/posts/${id}/posted`, {method: "POST", json: {posted: on}});
   toast(on ? "Moved to Posted" : "Back in the queue"); render(); }
 async function editPost(id, vals) { await api(`/api/posts/${id}`, {method: "PATCH", json: vals});
-  if (vals.slot) { toast("Release time changed"); render(); } }
+  if (vals.slot) { toast("Release time changed"); render(); }
+  else if ("caption" in vals || "title" in vals) { toast("Saved"); render(); } }
 async function swap(a, b) { await api(`/api/posts/${a}/swap/${b}`, {method: "POST"}); render(); }
-async function copyCap(id, n) {     // video n's own caption, or the release's shared one
-  const p = window._posts.find(p => p.id === id), own = p.videos[n]?.caption;
-  const text = own ?? p.caption ?? "";
-  try { await navigator.clipboard.writeText(text); toast("Caption copied"); }
-  catch (e) { prompt("Copy the caption:", text); }
+// The clipboard API needs https or localhost; phones open the page over plain http on the home
+// network, so fall back to selecting a hidden text box and the browser's copy command.
+async function copyText(text, what) {
+  if (navigator.clipboard && window.isSecureContext) {
+    try { await navigator.clipboard.writeText(text); toast(`${what} copied`); return; } catch (e) { /* below */ }
+  }
+  const t = document.createElement("textarea");
+  t.value = text; t.setAttribute("readonly", ""); t.style.cssText = "position:fixed; top:0; opacity:0";
+  document.body.appendChild(t); t.select(); t.setSelectionRange(0, text.length);
+  let ok = false; try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+  t.remove();
+  if (ok) toast(`${what} copied`); else prompt(`Copy the ${what.toLowerCase()}:`, text);
 }
+const post = id => window._posts.find(p => p.id === id);
+function copyFor(id, k) { copyText(post(id).captions[k].text, `${window._platforms[k]} caption`); }
+function copyCustom(id, n) { copyText(post(id).videos[n].caption, "Custom caption"); }
+function copyTitle(id) { copyText(post(id).title || "", "YouTube title"); }
 async function retry(id) { await api(`/api/posts/${id}/retry`, {method: "POST"}); toast("Retrying"); render(); }
 async function removePost(id) { if (!confirm("Remove this from the queue and delete its rendered files?")) return;
   await api(`/api/posts/${id}`, {method: "DELETE"}); render(); }
