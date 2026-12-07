@@ -113,6 +113,18 @@ def _run_job(job, cfg):
         except Exception:
             db.update("takes", job["ref"], kdenlive=None)
             raise
+    elif job["kind"] == "sync":
+        videos = db.rows("SELECT * FROM videos WHERE session_id=?", job["ref"])
+        takes = db.rows("SELECT * FROM takes WHERE session_id=? ORDER BY idx", job["ref"])
+        for n, take in enumerate(takes, 1):
+            prefix = f"Rebuilding preview {n} of {len(takes)}"
+            progress(prefix)
+            take_videos = media.for_take(
+                [v for v in videos if v["audio_id"] == take["audio_id"]], take)
+            coverage = media.coverage(take_videos, take["a_start"], take["a_end"])
+            db.update("takes", take["id"], coverage=coverage)
+            analyze.make_proxy(db.row("SELECT * FROM takes WHERE id=?", take["id"]), cfg,
+                               lambda percent: progress(f"{prefix} · {percent}%"))
 
 
 def job_loop(cfg):

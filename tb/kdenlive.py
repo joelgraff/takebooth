@@ -76,7 +76,7 @@ def cut_audio(audio, a0, dur, out_wav):
 def write_project(take_id, cfg):
     take = db.row("SELECT * FROM takes WHERE id=?", take_id)
     audio = db.row("SELECT * FROM audios WHERE id=?", take["audio_id"])
-    videos = db.rows("SELECT * FROM videos WHERE audio_id=?", take["audio_id"])
+    videos = media.for_take(db.rows("SELECT * FROM videos WHERE audio_id=?", take["audio_id"]), take)
     sess = db.row("SELECT * FROM sessions WHERE id=?", take["session_id"])
     if not videos:
         raise RuntimeError("no camera footage for this take")
