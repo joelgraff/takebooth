@@ -1,10 +1,11 @@
 """Review page and JSON API."""
+import math
 import os
 from pathlib import Path
 
 from flask import Flask, abort, jsonify, request, send_file
 
-from . import db, render, schedule, worker
+from . import db, recording, render, schedule, worker
 
 STATIC = Path(__file__).parent / "static"
 
@@ -25,7 +26,56 @@ def create_app(cfg):
         failed = db.rows("SELECT * FROM jobs WHERE status='failed' ORDER BY id DESC LIMIT 1")
         return jsonify(jobs=jobs, last_failed=failed[0] if failed else None,
                        schedule=f"{cfg['schedule']['weekday']} {cfg['schedule']['time']}",
-                       inbox=str(cfg.inbox), waiting=worker.pending_inbox(cfg))
+                       inbox=str(cfg.inbox), waiting=worker.pending_inbox(cfg),
+                       recording=recording.state())
+
+    @app.get("/api/recording")
+    def recording_status():
+        return jsonify(recording.state())
+
+    @app.post("/api/recording/start")
+    def recording_start():
+        try:
+            body = request.json or {}
+            return jsonify(recording.start(cfg, body.get("name"), body.get("song")))
+        except (OSError, RuntimeError, ValueError) as e:
+            abort(400, str(e))
+
+    @app.post("/api/recording/upload")
+    def recording_upload():
+        try:
+            return jsonify(recording.upload_camera(request.files.getlist("camera")))
+        except (OSError, RuntimeError, ValueError) as e:
+            abort(400, str(e))
+
+    @app.post("/api/recording/discard")
+    def recording_discard():
+        try:
+            return jsonify(recording.discard())
+        except (OSError, RuntimeError) as e:
+            abort(400, str(e))
+
+    @app.post("/api/recording/mark")
+    def recording_mark():
+        try:
+            body = request.json or {}
+            return jsonify(recording.mark(body.get("song"), body.get("kind", "take")))
+        except (RuntimeError, ValueError) as e:
+            abort(400, str(e))
+
+    @app.post("/api/recording/stop")
+    def recording_stop():
+        try:
+            return jsonify(recording.stop())
+        except (RuntimeError, OSError) as e:
+            abort(400, str(e))
+
+    @app.post("/api/recording/import")
+    def recording_import():
+        try:
+            return jsonify(recording.import_session(cfg))
+        except (RuntimeError, OSError) as e:
+            abort(400, str(e))
 
     @app.post("/api/scan")
     def scan():
@@ -36,6 +86,20 @@ def create_app(cfg):
         return jsonify(db.rows("""SELECT s.*, (SELECT COUNT(*) FROM takes t WHERE t.session_id=s.id) AS takes,
             (SELECT COUNT(*) FROM takes t WHERE t.session_id=s.id AND t.status='keeper') AS keepers
             FROM sessions s WHERE s.status!='hidden' ORDER BY s.id DESC"""))
+
+    @app.post("/api/sessions/<int:sid>/sync")
+    def adjust_sync(sid):
+        delta = (request.json or {}).get("delta")
+        if not isinstance(delta, (int, float)) or not math.isfinite(delta) or not -5 <= delta <= 5:
+            abort(400, "Sync adjustment must be between -5 and 5 seconds.")
+        if not db.row("SELECT 1 FROM sessions WHERE id=?", sid):
+            abort(404)
+        if db.row("SELECT 1 FROM jobs WHERE kind='sync' AND ref=? "
+                  "AND status IN ('queued','running')", sid):
+            abort(409, "A sync adjustment is already in progress.")
+        db.execute("UPDATE videos SET offset=offset+? WHERE session_id=?", delta, sid)
+        worker.add("sync", sid)
+        return jsonify(ok=True)
 
     @app.post("/api/sessions/<int:sid>/reanalyze")
     def reanalyze(sid):

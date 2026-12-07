@@ -7,6 +7,9 @@ data_dir = "~/takebooth"          # inbox/, projects/, work/ (previews), out/ (f
 host = "0.0.0.0"                  # reachable from phones on your home network
 port = 8765
 
+[recording]
+device = "default"                 # ALSA input; see `arecord -l` for hw:CARD,DEVICE values
+
 [schedule]
 weekday = "Tue"                   # one release per week
 time = "18:00"                    # laptop's local time

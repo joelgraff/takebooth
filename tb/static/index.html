@@ -30,8 +30,18 @@
                       background: var(--accent); margin-right: 6px; animation: pulse 1s infinite alternate; }
   @keyframes pulse { to { opacity: .2; } }
   main { padding: 12px 14px 40px; max-width: 760px; margin: 0 auto; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
+  main:has(.sessions-layout) { max-width: 1100px; }
+  .sessions-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 1fr); gap: 18px;
+                      align-items: start; }
+  .sessions-column, .current-session-column { min-width: 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px;
           margin-bottom: 10px; }
+  .recording { border-left: 3px solid var(--accent); position: sticky; top: 102px; }
+  @media (max-width: 720px) {
+    .sessions-layout { grid-template-columns: minmax(0, 1fr); }
+    .current-session-column { order: -1; }
+    .recording { position: static; }
+  }
   .row { display: flex; align-items: center; gap: 8px; }
   .between { justify-content: space-between; }
   .wrap { flex-wrap: wrap; }
@@ -44,7 +54,13 @@
   .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
   .btn.danger { color: var(--warn); }
   .btn.small { font-size: 13px; padding: 5px 9px; }
-  .btn:disabled { opacity: .45; }
+  .btn:not(:disabled):hover, a.btn:hover { border-color: var(--accent); background: var(--chip); }
+  .btn.primary:not(:disabled):hover { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .btn.danger:not(:disabled):hover { background: color-mix(in srgb, var(--warn) 12%, var(--card)); }
+  button:focus-visible, a.btn:focus-visible, input:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  nav button:hover { color: var(--ink); background: var(--chip); }
   h2 { font-size: 17px; margin: 18px 0 8px; }
   h2:first-child { margin-top: 4px; }
   .take { display: flex; justify-content: space-between; align-items: center; padding: 10px 0;
@@ -57,10 +73,11 @@
           box-shadow: 0 0 0 9999px rgba(0,0,0,.42); pointer-events: none; display: none; }
   .vwrap.showcrop .crop { display: block; }
   label.f { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin: 12px 0 4px; }
-  input[type=text], input[type=datetime-local], textarea {
+  input[type=text], input[type=datetime-local], input[type=file], textarea {
     width: 100%; font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line);
     border-radius: 8px; padding: 8px 10px; }
   textarea { min-height: 84px; resize: vertical; }
+  input[type=file] { font-size: 14px; }
   input[type=range] { width: 100%; accent-color: var(--accent); }
   .marks { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; }
   .marks .t { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 62px; }
@@ -120,7 +137,14 @@ let lastBusy = false;
 async function poll() {
   try {
     const s = await (await fetch("/api/status")).json();
+    const previousRecording = state.status.recording || {};
     state.status = s;
+    const currentRecording = s.recording || {};
+    const changed = ["recording", "stopped", "name", "error"].some(k => previousRecording[k] !== currentRecording[k]) ||
+      (previousRecording.markers || []).length !== (currentRecording.markers || []).length;
+    if (changed && state.view === "sessions" && document.querySelector("#recordingPanel")) render();
+    const duration = document.querySelector("#recordDuration");
+    if (duration && currentRecording.recording) duration.textContent = dur(currentRecording.duration);
     $("#sched").textContent = `Releases ${s.schedule}`;
     const j = s.jobs.find(j => j.status === "running") || s.jobs[0];
     const el = $("#job");
@@ -139,25 +163,106 @@ async function poll() {
 // ---------------------------------------------------------------- sessions
 async function viewSessions() {
   const list = await api("/api/sessions");
+  const recording = await api("/api/recording");
+  state.status.recording = recording;
+  const recordPanel = recording.recording ? `
+    <div class="row between"><b>Recording: ${esc(recording.name)}</b><span id="recordDuration" class="chip acc">${dur(recording.duration)}</span></div>
+    <label class="f" for="songTitle">Song title</label>
+    <div class="row"><input type="text" id="songTitle" value="${esc((recording.markers || []).at(-1)?.song || recording.song || "")}"></div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn primary" onclick="markSyncNote()" ${(recording.markers || []).some(m => (m.kind || "take") === "sync") ? "disabled" : ""}>Play sync chirp</button>
+      <button class="btn" onclick="markTake()">Start another take</button></div>
+    <div class="muted" style="margin-top:8px">Click Play sync chirp and wait for the laptop sound, then begin the first take. Start another take plays its own chirp before that take.</div>
+    <div class="row" style="margin-top:10px"><button class="btn danger" onclick="stopRecording()">Stop recording</button></div>`
+    : recording.stopped ? `
+    <b>Recording stopped: ${esc(recording.name)}</b>
+    <label class="f" for="cameraFiles">Camera video files</label>
+    <input type="file" id="cameraFiles" accept=".mp4,.mov,.m4v,.mkv,video/*" multiple onchange="uploadCameraFiles(this)">
+    ${(recording.camera_files || []).length ? `<div class="muted" style="margin-top:6px">Added: ${recording.camera_files.map(esc).join(", ")}</div>`
+      : `<div class="muted" style="margin-top:6px">Select the 4K video directly from the camera or SD card. It will be copied here automatically.</div>`}
+    <div class="row" style="margin-top:10px">
+      <button class="btn primary" onclick="importRecording()" ${(recording.camera_files || []).length ? "" : "disabled"}>Import and analyze</button>
+      <button class="btn danger" onclick="discardRecording()">Discard recording</button></div>
+    ${recording.error ? `<p class="warn">${esc(recording.error)}</p>` : ""}`
+    : `
+    <label class="f" for="songTitle">Song title</label>
+    <div class="row"><input type="text" id="songTitle" placeholder="Song for this session">
+      <button class="btn primary" onclick="startRecording()">Start recording</button></div>
+    <div class="muted" style="margin-top:8px">The song and first take are automatic. After starting, play the sync chirp; Takebooth trims the setup before it.</div>
+    ${recording.error ? `<p class="warn">${esc(recording.error)}</p>` : ""}`;
   const chip = s => s.status === "ready" ? `<span class="chip ok">${esc(s.message)}</span>`
     : s.status === "failed" ? `<span class="chip bad">failed</span>` : `<span class="chip acc">${esc(s.status)}</span>`;
   $("#main").innerHTML = `
-    <div class="row between"><h2>Recording sessions</h2>
-      <button class="btn small" onclick="scan()">Check for new</button></div>
-    ${list.length ? list.map(s => `
-      <div class="card" onclick="${s.status === "ready" ? `go('takes', ${s.id})` : ""}">
-        <div class="row between"><b>${esc(s.name)}</b>${chip(s)}</div>
-        <div class="muted">${s.status === "ready" ? `${s.takes} takes · ${s.keepers} queued`
-          : esc(s.message || "Waiting to be analyzed")}</div>
-        ${s.status === "failed" ? `<div class="row" style="margin-top:8px">
-           <button class="btn small" onclick="event.stopPropagation(); reanalyze(${s.id})">Try again</button></div>` : ""}
-      </div>`).join("") : `<div class="empty">No sessions yet.<br><br>Copy the camera files and the audio
-        recording into a new folder inside<br><code>${esc(state.status.inbox || "the inbox")}</code><br>When copying finishes, the folder
-        moves to <code>projects</code> and shows up here.</div>`}`;
+    <div class="sessions-layout">
+      <section class="sessions-column">
+        <h2>Recorded sessions</h2>
+        ${list.length ? list.map(s => `
+          <div class="card" onclick="${s.status === "ready" ? `go('takes', ${s.id})` : ""}">
+            <div class="row between"><b>${esc(s.name)}</b>${chip(s)}</div>
+            <div class="muted">${s.status === "ready" ? `${s.takes} takes · ${s.keepers} queued`
+              : esc(s.message || "Waiting to be analyzed")}</div>
+            <div class="row" style="margin-top:8px">
+              ${s.status === "failed" ? `<button class="btn small" onclick="event.stopPropagation(); reanalyze(${s.id})">Try again</button>` : ""}
+              <button class="btn small danger" onclick="event.stopPropagation(); deleteSession(${s.id})">Delete</button>
+            </div>
+          </div>`).join("") : `<div class="empty">No recorded sessions yet.</div>`}
+      </section>
+      <section class="current-session-column">
+        <h2>Current session</h2>
+        <div class="card recording" id="recordingPanel"><h3 style="margin:0 0 8px; font-size:17px">Record piano audio</h3>${recordPanel}</div>
+      </section>
+    </div>`;
 }
-async function scan() { const r = await api("/api/scan", {method: "POST"});
-  toast(r.added ? `Found ${r.added} new session${r.added > 1 ? "s" : ""}` : "Nothing new in the inbox"); render(); }
+async function startRecording() {
+  const song = $("#songTitle").value.trim();
+  if (!song) { toast("Enter a song title first"); return; }
+  const stamp = new Date().toISOString().slice(0, 10);
+  const name = `${song.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 55) || "session"}-${stamp}`;
+  await api("/api/recording/start", {method: "POST", json: {name, song}});
+  toast(`Recording ${song}`); render();
+}
+async function markSyncNote() {
+  const song = $("#songTitle").value.trim();
+  await api("/api/recording/mark", {method: "POST", json: {song, kind: "sync"}});
+  toast("Sync chirp played. Begin the take."); render();
+}
+async function markTake() {
+  const song = $("#songTitle").value.trim();
+  const recording = await api("/api/recording/mark", {method: "POST", json: {song, kind: "take"}});
+  const takes = (recording.markers || []).filter(m => (m.kind || "take") === "take").length;
+  toast(`Sync chirp played. Begin take ${takes + 1}.`);
+}
+async function stopRecording() {
+  await api("/api/recording/stop", {method: "POST"});
+  toast("Recording stopped. Add camera files to the shown folder before importing."); render();
+}
+async function uploadCameraFiles(input) {
+  if (!input.files.length) return;
+  const body = new FormData();
+  for (const file of input.files) body.append("camera", file);
+  input.disabled = true;
+  toast(`Adding ${input.files.length} camera file${input.files.length > 1 ? "s" : ""}…`);
+  try {
+    const result = await api("/api/recording/upload", {method: "POST", body});
+    toast(`Added ${result.files.length} camera file${result.files.length > 1 ? "s" : ""}`);
+    render();
+  } finally { input.disabled = false; }
+}
+async function discardRecording() {
+  if (!confirm("Discard this recording and its added camera files?")) return;
+  await api("/api/recording/discard", {method: "POST"});
+  toast("Recording discarded"); render();
+}
+async function importRecording() {
+  const result = await api("/api/recording/import", {method: "POST"});
+  toast(`Imported ${result.name}; analysis will start shortly`); render();
+}
 async function reanalyze(id) { await api(`/api/sessions/${id}/reanalyze`, {method: "POST"}); toast("Re-analyzing"); render(); }
+async function deleteSession(id) {
+  if (!confirm("Delete this session from Takebooth? Its original project files will remain on disk.")) return;
+  await api(`/api/sessions/${id}`, {method: "DELETE"});
+  toast("Session deleted"); render();
+}
 
 // ---------------------------------------------------------------- takes
 let takeCache = [];
@@ -177,8 +282,35 @@ async function viewTakes() {
             ? `<span class="chip">skipped</span>` : `<span class="chip acc">review</span>`}
         </div>`).join("")}
       </div>`).join("") || `<div class="empty">No takes found in this session.</div>`}
+    <div class="sec"><label class="f">Audio/video sync</label>
+      <div class="row">
+        <span class="muted">Audio later</span>
+        <input type="range" id="syncAdjustment" min="-5" max="5" step="0.1" value="0"
+          oninput="updateSyncAdjustment(this.value)" onchange="applySessionSync(this)">
+        <span class="muted">Audio earlier</span>
+      </div>
+      <div class="muted" id="syncAdjustmentValue" style="margin-top:6px">No adjustment</div>
+    </div>
     <div class="row" style="justify-content:center; margin-top:16px">
       <button class="btn small" onclick="reanalyze(${state.session})">Re-analyze session</button></div>`;
+}
+function updateSyncAdjustment(value) {
+  const delta = Number(value);
+  $("#syncAdjustmentValue").textContent = delta === 0 ? "No adjustment" :
+    `Audio ${Math.abs(delta).toFixed(1)}s ${delta < 0 ? "later" : "earlier"}`;
+}
+async function applySessionSync(slider) {
+  const delta = Number(slider.value);
+  if (delta === 0) return;
+  slider.disabled = true;
+  try {
+    await api(`/api/sessions/${state.session}/sync`, {method: "POST", json: {delta}});
+    toast(`Adjusted audio ${Math.abs(delta).toFixed(1)}s ${delta < 0 ? "later" : "earlier"}; rebuilding previews…`);
+  } finally {
+    slider.value = "0";
+    updateSyncAdjustment(0);
+    slider.disabled = false;
+  }
 }
 
 // ---------------------------------------------------------------- editor
@@ -195,7 +327,7 @@ async function viewEdit() {
       ? "The camera wasn't recording during this take, so it can't be released."
       : "The camera wasn't rolling for part of this take; those parts show black."}</div>` : ""}
     <div class="vwrap" id="vw" style="margin-top:8px">
-      <video id="v" src="/media/proxy/${T.id}" playsinline controls preload="metadata"></video>
+      <video id="v" src="/media/proxy/${T.id}?v=${Date.now()}" playsinline controls preload="metadata"></video>
       <div class="crop" id="crop"></div></div>
 
     <div class="sec"><label class="f">Song title</label>

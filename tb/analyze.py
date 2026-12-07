@@ -1,6 +1,7 @@
 """Session analysis: sync camera files to the mic recording, find slates and claps,
 split the recording into takes and make preview proxies."""
 import difflib
+import json
 import os
 import re
 from pathlib import Path
@@ -74,9 +75,319 @@ def _gcc_phat_shift(v, a, max_shift):
     return int(np.argmax(c))
 
 
-def sync_video(video_path, vid_dur, F_audio, audio_path, audio_channel):
+def _a4_attacks(path, channel=None):
+    """Return isolated A4 (440 Hz) attack times and spectral strength."""
+    rate, width, hop = 8000, 1024, 80
+    samples = media.decode(path, rate, channel=channel)
+    window = np.hanning(width)
+    freqs = np.fft.rfftfreq(width, 1 / rate)
+    a4_band = (freqs >= 425) & (freqs <= 455)
+    body_band = (freqs >= 100) & (freqs <= 2500)
+    ratios, energies = [], []
+    for start in range(0, len(samples) - width, hop):
+        power = np.abs(np.fft.rfft(samples[start:start + width] * window)) ** 2
+        a4 = power[a4_band].sum()
+        total = power[body_band].sum() + 1e-12
+        ratios.append(10 * np.log10(a4 / total + 1e-12))
+        energies.append(a4)
+    ratios, energies = np.asarray(ratios), np.asarray(energies)
+    strength = ratios - np.percentile(ratios, 50)
+    energy_floor = np.percentile(energies, 50)
+    attacks, last = [], -100
+    armed = True
+    for i in range(1, len(strength)):
+        if strength[i] > 6 and energies[i] > energy_floor and armed and i - last > 10:
+            attacks.append((i * hop / rate, float(strength[i])))
+            armed, last = False, i
+        elif strength[i] < 2:
+            armed = True
+    return attacks
+
+
+def _note_fingerprint(path, at, channel=None):
+    rate, width = 8000, 4096
+    samples = media.decode(path, rate, max(0.0, at - 0.02), 0.8, channel)
+    samples = samples[:len(samples) // width * width]
+    if len(samples) < width:
+        return None
+    chunks = samples.reshape(-1, width)
+    power = np.mean(np.abs(np.fft.rfft(chunks * np.hanning(width), axis=1)) ** 2, axis=0)
+    freqs = np.fft.rfftfreq(width, 1 / rate)
+    power = power[(freqs >= 150) & (freqs <= 3500)]
+    fingerprint = np.log1p(power / (power.mean() + 1e-12))
+    fingerprint -= fingerprint.mean()
+    norm = np.linalg.norm(fingerprint)
+    return fingerprint / (norm + 1e-12) if norm else None
+
+
+CHIRP_RATE = 8000
+MIN_CHIRP_SCORE = 0.2     # real chirps score ~0.4; room noise and piano stay under ~0.13
+
+
+def chirp_scores(video_path):
+    """Normalized match of the sync chirp at every sample of the camera audio (CHIRP_RATE)."""
+    rate = CHIRP_RATE
+    camera = media.decode(video_path, rate).astype(np.float64)
+    reference = media.sync_chirp_samples(rate).astype(np.float64)
+    reference -= reference.mean()
+    if len(camera) < len(reference):
+        return np.zeros(0)
+    nfft = 1 << int(np.ceil(np.log2(len(camera) + len(reference))))
+    correlation = np.fft.irfft(
+        np.fft.rfft(camera, nfft) * np.conj(np.fft.rfft(reference, nfft)), nfft)
+    width = len(reference)
+    totals = np.concatenate([[0.0], np.cumsum(camera)])
+    squares = np.concatenate([[0.0], np.cumsum(camera ** 2)])
+    sums = totals[width:] - totals[:-width]
+    centered_energy = np.maximum(squares[width:] - squares[:-width] - sums ** 2 / width, 0.0)
+    correlation = correlation[:len(camera) - width + 1]
+    return correlation / (np.linalg.norm(reference) * (np.sqrt(centered_energy) + 1e-9))
+
+
+def chirp_hypotheses(score, marker_times):
+    """Every way this camera file could line up with the markers, best first.
+
+    Every chirp sounds the same, and a camera file may hold only some of them (the camera can
+    be stopped between takes). So each clear camera chirp is tried as each marker, and the
+    hypothesis is scored on the markers that fall inside this file.
+    Returns [(total score, offset, markers inside the file)], offsets at least 0.35 s apart."""
+    rate = CHIRP_RATE
+    if not len(score):
+        return []
+    candidates = np.argpartition(score, -min(300, len(score)))[-min(300, len(score)):]
+    candidates = [int(i) for i in candidates if score[i] >= MIN_CHIRP_SCORE
+                  and score[i] > np.median(score) + 4 * np.std(score)]
+    candidates = sorted(candidates, key=lambda i: score[i], reverse=True)
+    distinct = []
+    for candidate in candidates:
+        if all(abs(candidate - other) > int(0.35 * rate) for other in distinct):
+            distinct.append(candidate)
+
+    window = int(0.75 * rate)
+
+    def peaks_for(offset):
+        """(marker time, camera sample) for each marker whose chirp falls inside this file."""
+        found = []
+        for t in marker_times:
+            expected = int(round((t - offset) * rate))
+            if not 0 <= expected < len(score):
+                continue
+            lo, hi = max(0, expected - window), min(len(score), expected + window + 1)
+            found.append((t, lo + int(np.argmax(score[lo:hi]))))
+        return found
+
+    hypotheses = []
+    for peak in distinct:
+        for anchor in marker_times:
+            found = peaks_for(anchor - peak / rate)
+            total = sum(max(float(score[p]), 0.0) for _, p in found)
+            first_t, first_p = found[0]
+            hypotheses.append((total, first_t - first_p / rate, len(found)))
+    hypotheses.sort(reverse=True)
+    kept = []
+    for h in hypotheses:
+        if all(abs(h[1] - k[1]) > 0.35 for k in kept):
+            kept.append(h)
+    return kept
+
+
+def sync_chirp_offset(video_path, marker_time, validation_times=(), expected_offset=None,
+                      window_seconds=0.75):
+    """Match a chirp near the predicted camera time, or across all marker times."""
+    rate = CHIRP_RATE
+    score = chirp_scores(video_path)
+    if not len(score):
+        return None
+
+    if expected_offset is not None:
+        expected = marker_time - expected_offset
+        window = max(1, int(window_seconds * rate))
+        lo = max(0, int(expected * rate) - window)
+        hi = min(len(score), int(expected * rate) + window + 1)
+        if lo >= hi:
+            return None
+        best = lo + int(np.argmax(score[lo:hi]))
+        return marker_time - best / rate, float(score[best])
+
+    hypotheses = chirp_hypotheses(score, (marker_time, *validation_times))
+    if not hypotheses:
+        return None
+    best_total, best_offset, n_found = hypotheses[0]
+    # A file holding a single chirp fits several markers equally well: don't guess.
+    if len(hypotheses) > 1 and hypotheses[1][0] >= 0.9 * best_total:
+        return None
+    return best_offset, best_total / max(1, n_found)
+
+
+def chirp_session_offsets(videos, marker_times, tolerance=1.5):
+    """Place several camera files at once from their chirps and their own start times.
+
+    videos: [{"path", "clock"}], clock = camera start time in seconds on any shared clock
+    (see media.camera_clocks). One shift D maps camera clock to recording time; each file's
+    offset is then the chirp hypothesis near D + clock, so a file holding a single chirp is
+    no longer ambiguous. A file with no chirp near there gets D + clock itself.
+    Returns {path: (offset, confidence)}, or {} if this can't decide."""
+    clocked = [v for v in videos if v.get("clock") is not None]
+    if len(clocked) < 2:
+        return {}
+    hyps = {v["path"]: chirp_hypotheses(chirp_scores(v["path"]), marker_times) for v in clocked}
+
+    def picks_for(shift):
+        picks = {}
+        for v in clocked:
+            near = [h for h in hyps[v["path"]] if abs(h[1] - v["clock"] - shift) < tolerance]
+            if near:
+                picks[v["path"]] = max(near)
+        return picks
+
+    ranked = []
+    for v in clocked:
+        for h in hyps[v["path"]]:
+            shift = h[1] - v["clock"]
+            picks = picks_for(shift)
+            ranked.append((sum(p[0] for p in picks.values()), shift, picks))
+    if not ranked:
+        return {}
+    ranked.sort(key=lambda r: r[0], reverse=True)
+    support, shift, picks = ranked[0]
+    rival = next((r for r in ranked if abs(r[1] - shift) >= tolerance), None)
+    if rival and rival[0] >= 0.9 * support:
+        return {}
+    # the strongest file's own chirp fixes the shift most precisely
+    anchor = max(clocked, key=lambda v: picks.get(v["path"], (-1,))[0])
+    shift = picks[anchor["path"]][1] - anchor["clock"]
+    out = {}
+    for v in clocked:
+        p = picks.get(v["path"])
+        out[v["path"]] = ((p[1], p[0] / max(1, p[2])) if p else (shift + v["clock"], 0.0))
+    return out
+
+
+def take_chirp_correction(videos, marker_time):
+    """Refine sync at a take marker from its chirp, in the camera file that holds it.
+
+    Returned as a correction to that one file's offset ({} if no file has a clear chirp there),
+    so later session-wide sync adjustments still apply and other camera files are untouched."""
+    best = None
+    for v in videos:
+        if 0 <= marker_time - v["offset"] <= v["duration"]:
+            chirped = sync_chirp_offset(v["path"], marker_time, expected_offset=v["offset"])
+            if chirped and chirped[1] >= MIN_CHIRP_SCORE and (best is None or chirped[1] > best[2]):
+                best = (v, chirped[0], chirped[1])
+    if not best:
+        return {}
+    v, offset, _ = best
+    return {"sync_video_id": v["id"], "sync_delta": offset - v["offset"]}
+
+
+def marked_sync_offset(F_video, F_audio, marker_time, validation_times=(),
+                       video_path=None, audio_path=None, audio_channel=None):
+    """Align the isolated A4 selected by the browser sync marker."""
+    if video_path and audio_path:
+        audio_attacks = [a for a in _a4_attacks(audio_path, audio_channel)
+                         if marker_time <= a[0] <= marker_time + 5]
+        video_attacks = _a4_attacks(video_path)
+        if audio_attacks and video_attacks:
+            audio_time, _ = min(audio_attacks, key=lambda item: item[0])
+            reference = _note_fingerprint(audio_path, audio_time, audio_channel)
+            if reference is not None:
+                ranked = []
+                for video_time, _ in video_attacks:
+                    candidate = _note_fingerprint(video_path, video_time)
+                    if candidate is not None:
+                        ranked.append((float(np.dot(reference, candidate)), video_time))
+                if ranked:
+                    _, video_time = max(ranked)
+                    return audio_time - video_time, max(ranked)[0] * 10
+    audio_onset = onset_env(F_audio)
+
+    def event_template(time):
+        marker_frame = max(0, int(time * FPS))
+        search_end = min(len(audio_onset), marker_frame + int(5 * FPS))
+        if search_end - marker_frame < 10:
+            return None
+        event = marker_frame + int(np.argmax(audio_onset[marker_frame:search_end]))
+        left = max(0, event - 20)
+        right = min(len(audio_onset), event + 100)
+        template = audio_onset[left:right].astype(float)
+        template -= template.mean()
+        if np.linalg.norm(template) < 1e-9:
+            return None
+        return event, left, template
+
+    anchors = [event_template(t) for t in (marker_time, *validation_times)]
+    anchors = [anchor for anchor in anchors if anchor]
+    if not anchors:
+        return None
+    video_onset = onset_env(F_video)
+    candidates = []
+    anchor_scores = []
+    for event, left, template in anchors:
+        width = len(template)
+        if len(video_onset) < width:
+            return None
+        scores = np.correlate(video_onset, template, mode="valid")
+        totals = np.concatenate([[0.0], np.cumsum(video_onset)])
+        squares = np.concatenate([[0.0], np.cumsum(video_onset ** 2)])
+        sums = totals[width:] - totals[:-width]
+        energy = np.maximum(squares[width:] - squares[:-width] - sums ** 2 / width, 0.0)
+        scores /= np.linalg.norm(template) * (np.sqrt(energy) + 1e-9)
+        anchor_scores.append(scores)
+        event_in_template = event - left
+        for start in np.argsort(scores)[-100:]:
+            camera_event = int(start) + event_in_template
+            candidates.append((event - camera_event) / FPS)
+
+    combined = []
+    for offset in set(round(value, 4) for value in candidates):
+        values = []
+        for (event, left, template), scores in zip(anchors, anchor_scores):
+            start = round(event - offset * FPS - (event - left))
+            if start < 0 or start >= len(scores):
+                values.append(-1.0)
+            else:
+                values.append(float(scores[start]))
+        combined.append((sum(max(value, 0.0) for value in values), offset))
+    score, offset = max(combined)
+    conf = score / len(anchors) * 10
+    return offset, conf
+
+
+def sync_video(video_path, vid_dur, F_audio, audio_path, audio_channel, marker_time=None,
+               validation_times=(), marker_method=None):
     """Offset such that audio_time = video_time + offset, and a confidence score."""
     Fv = features(video_path)
+    if marker_time is not None:
+        marked = (sync_chirp_offset(video_path, marker_time, validation_times)
+                  if marker_method == "chirp" else
+                  marked_sync_offset(Fv, F_audio, marker_time, validation_times,
+                                     video_path, audio_path, audio_channel))
+        if marked:
+            return marked
+    music = _music_offset(Fv, F_audio, video_path, vid_dur, audio_path, audio_channel)
+    if marker_time is not None and marker_method == "chirp":
+        # the chirps couldn't place this file on their own (e.g. it holds only one chirp):
+        # use the music match to tell which marker's chirp it is, then lock onto that chirp
+        snapped = chirp_near(video_path, vid_dur, music[0], (marker_time, *validation_times))
+        if snapped:
+            return snapped
+    return music
+
+
+def chirp_near(video_path, vid_dur, offset, marker_times, window_seconds=1.5):
+    """The strongest marker chirp within window_seconds of where a rough offset puts it."""
+    best = None
+    for t in marker_times:
+        if -window_seconds <= t - offset <= vid_dur + window_seconds:
+            found = sync_chirp_offset(video_path, t, expected_offset=offset,
+                                      window_seconds=window_seconds)
+            if found and found[1] >= MIN_CHIRP_SCORE and (best is None or found[1] > best[1]):
+                best = found
+    return best
+
+
+def _music_offset(Fv, F_audio, video_path, vid_dur, audio_path, audio_channel):
+    """Offset from matching the piano heard by the camera to the recording."""
     k, conf = _xcorr(onset_env(Fv), onset_env(F_audio))
     coarse = k / FPS
     # refine to the sample with GCC-PHAT on a 20 s window
@@ -220,6 +531,22 @@ def build_takes(F, claps, audio_dur):
     return takes
 
 
+def single_take_start(F, videos, audio_duration):
+    """Keep a short handle before the first clear piano onset in camera coverage."""
+    if not videos or len(F) < 20:
+        return 0.0
+    coverage_starts = [max(0.0, v["offset"]) for v in videos]
+    coverage_ends = [min(audio_duration, v["offset"] + v["duration"]) for v in videos]
+    start = min(coverage_starts) if coverage_starts else 0.0
+    floor = np.percentile(F[:, 0], 10)
+    active = F[:, 0] > floor + 15
+    for i in range(max(0, int(start * FPS)), len(active) - 9):
+        t = frame_t(i)
+        if any(s <= t <= e for s, e in zip(coverage_starts, coverage_ends)) and active[i:i + 10].sum() >= 6:
+            return max(start, min(t - 0.75, audio_duration))
+    return start
+
+
 def ingest(session_id, cfg, progress=lambda m: None):
     """Analyze a session folder and create its takes and proxies."""
     sess = db.row("SELECT * FROM sessions WHERE id=?", session_id)
@@ -247,16 +574,43 @@ def ingest(session_id, cfg, progress=lambda m: None):
         audios.append({"id": aid, "path": str(p), "duration": info["duration"],
                        "channel": ch, "F": features(str(p))})
 
+    recording_file = folder / "takebooth-recording.json"
+    recording_data = json.loads(recording_file.read_text()) if recording_file.exists() else {}
+    recording_markers = recording_data.get("markers", [])
+    sync_markers = [m for m in recording_markers if m.get("kind") == "sync"]
+    sync_time = float(sync_markers[0]["time"]) if sync_markers else None
+    sync_method = sync_markers[0].get("method") if sync_markers else None
+    validation_times = [float(m["time"]) for m in recording_markers
+                        if m.get("kind") == "take"]
+
+    probed = [(p, info) for p in vids for info in [media.probe(str(p))] if info["has_video"]]
+    recorded = next((a for a in audios
+                     if Path(a["path"]).name == recording_data.get("audio_file")), None)
+    placed = {}
+    if recorded and sync_time is not None and sync_method == "chirp" and len(probed) > 1:
+        progress("Placing camera files from their sync chirps")
+        clocks = media.camera_clocks([info for _, info in probed])
+        placed = chirp_session_offsets(
+            [{"path": str(p), "clock": c} for (p, _), c in zip(probed, clocks)],
+            (sync_time, *validation_times))
+
     video_rows = []
-    for p in vids:
-        info = media.probe(str(p))
-        if not info["has_video"]:
-            continue
-        if audios:
+    for p, info in probed:
+        if str(p) in placed:
+            a = recorded
+            off, conf = placed[str(p)]
+            progress(f"{p.name}: starts {off:+.2f}s into {Path(a['path']).name} "
+                     f"({'sync chirp' if conf else 'camera timecode, no chirp found'})")
+        elif audios:
             best = None
             for a in audios:
                 progress(f"Syncing {p.name} to {Path(a['path']).name}")
-                off, conf = sync_video(str(p), info["duration"], a["F"], a["path"], a["channel"])
+                matches_recording = Path(a["path"]).name == recording_data.get("audio_file")
+                marker = sync_time if matches_recording else None
+                off, conf = sync_video(str(p), info["duration"], a["F"], a["path"],
+                                       a["channel"], marker,
+                                       validation_times if matches_recording else (),
+                                       sync_method if matches_recording else None)
                 if best is None or conf > best[2]:
                     best = (a, off, conf)
             a, off, conf = best
@@ -282,28 +636,54 @@ def ingest(session_id, cfg, progress=lambda m: None):
     for a in audios:
         progress(f"Finding claps in {Path(a['path']).name}")
         claps = detect_claps(a["F"], cfg)
-        if claps and model is None:
-            progress("Loading speech recognition (first run downloads the model)")
-            model = whisper_model(cfg["slate"]["whisper_model"]) or False
-        kept = []
-        counts = {}
-        for c in claps:
-            text, speech = ("", None)
-            if model:
-                progress(f"Reading slate at {fmt(c['t'])}")
-                text, speech = transcribe_slate(a["path"], a["channel"], c["t"] - 0.05,
-                                                cfg["slate"]["window"], model, songs)
-            song, take_no, has_take = parse_slate(text, songs) if text else ("", None, False)
-            if not (has_take or c["quiet_before"]):
-                continue
-            c.update(slate=text, song=song, take_no=take_no, speech_start=speech, has_take=has_take)
-            kept.append(c)
-        # a "clap" a few seconds before a real slated clap is a consonant in the slate itself
-        kept = [c for i, c in enumerate(kept) if c["has_take"] or i + 1 >= len(kept)
-                or kept[i + 1]["t"] - c["t"] >= 6]
-        if not kept:   # no claps: treat the whole recording as one take
-            kept = [{"t": 0.0, "slate": "", "song": "", "take_no": None, "speech_start": None}]
+        recording_matches = Path(a["path"]).name == recording_data.get("audio_file")
+        manual = [m for m in recording_data.get("markers", [])
+                  if m.get("kind", "take") == "take"] if recording_matches else []
+        default_song = recording_data.get("song", "") if recording_matches else ""
         vids_a = db.rows("SELECT * FROM videos WHERE audio_id=?", a["id"])
+        counts = {}
+        if manual:
+            kept = []
+            if default_song:
+                kept.append({"t": single_take_start(a["F"], vids_a, a["duration"]),
+                             "slate": "", "song": default_song, "take_no": None,
+                             "speech_start": None})
+            used = set()
+            for marker in manual:
+                marker_time = float(marker["time"])
+                nearby = sorted(((abs(c["t"] - marker_time), n, c)
+                                 for n, c in enumerate(claps) if n not in used), key=lambda x: x[0])
+                clap = nearby[0] if nearby and nearby[0][0] <= 5 else None
+                if clap:
+                    used.add(clap[1])
+                kept.append({"t": clap[2]["t"] if clap else marker_time,
+                             "slate": "", "song": str(marker.get("song", "")).strip() or "Untitled",
+                             "take_no": None, "speech_start": None,
+                             **(take_chirp_correction(vids_a, marker_time)
+                                if marker.get("method") == "chirp" else {})})
+        else:
+            if claps and model is None:
+                progress("Loading speech recognition (first run downloads the model)")
+                model = whisper_model(cfg["slate"]["whisper_model"]) or False
+            kept = []
+            for c in claps:
+                text, speech = ("", None)
+                if model:
+                    progress(f"Reading slate at {fmt(c['t'])}")
+                    text, speech = transcribe_slate(a["path"], a["channel"], c["t"] - 0.05,
+                                                    cfg["slate"]["window"], model, songs)
+                song, take_no, has_take = parse_slate(text, songs) if text else ("", None, False)
+                if not (has_take or c["quiet_before"]):
+                    continue
+                c.update(slate=text, song=song, take_no=take_no, speech_start=speech, has_take=has_take)
+                kept.append(c)
+            # a "clap" a few seconds before a real slated clap is a consonant in the slate itself
+            kept = [c for i, c in enumerate(kept) if c["has_take"] or i + 1 >= len(kept)
+                    or kept[i + 1]["t"] - c["t"] >= 6]
+        if not kept:   # one take: trim the pre-roll after the sync event
+            kept = [{"t": single_take_start(a["F"], vids_a, a["duration"]),
+                     "slate": "", "song": default_song, "take_no": None,
+                     "speech_start": None}]
         for c, t in zip(kept, build_takes(a["F"], kept, a["duration"])):
             song = c["song"] or "Untitled"
             counts[song] = counts.get(song, 0) + 1
@@ -311,6 +691,7 @@ def ingest(session_id, cfg, progress=lambda m: None):
             clip_in = t["full_in"]
             clip_out = min(t["full_out"], clip_in + cfg["video"]["default_clip_seconds"])
             idx += 1
+            take_videos = media.for_take(vids_a, c)
             db.insert("takes", session_id=session_id, audio_id=a["id"], idx=idx,
                       song=song, take_no=take_no, slate=c["slate"],
                       a_start=t["a_start"], a_end=t["a_end"],
@@ -318,18 +699,20 @@ def ingest(session_id, cfg, progress=lambda m: None):
                       clip_in=clip_in, clip_out=clip_out,
                       crop_x=cfg["video"]["default_crop_x"],
                       caption=cfg["caption"]["template"].format(song=song),
-                      coverage=media.coverage(vids_a, t["a_start"], t["a_end"]))
+                      coverage=media.coverage(take_videos, t["a_start"], t["a_end"]),
+                      sync_video_id=c.get("sync_video_id"), sync_delta=c.get("sync_delta"))
 
     takes = db.rows("SELECT * FROM takes WHERE session_id=? ORDER BY idx", session_id)
     for n, t in enumerate(takes, 1):
-        progress(f"Making preview {n} of {len(takes)}")
-        make_proxy(t, cfg)
+        prefix = f"Making preview {n} of {len(takes)}"
+        progress(prefix)
+        make_proxy(t, cfg, lambda percent: progress(f"{prefix} · {percent}%"))
     return len(takes)
 
 
-def make_proxy(take, cfg):
+def make_proxy(take, cfg, progress=None):
     audio = db.row("SELECT * FROM audios WHERE id=?", take["audio_id"])
-    videos = db.rows("SELECT * FROM videos WHERE audio_id=?", take["audio_id"])
+    videos = media.for_take(db.rows("SELECT * FROM videos WHERE audio_id=?", take["audio_id"]), take)
     if videos:
         w, h = videos[0]["width"], videos[0]["height"]
         fps = media.fps_float(videos[0]["fps"])
@@ -345,7 +728,7 @@ def make_proxy(take, cfg):
     out.parent.mkdir(parents=True, exist_ok=True)
     media.render(videos, audio, take["a_start"], take["a_end"], str(out),
                  canvas=canvas, fps=min(fps, 30), crf=30, preset="veryfast",
-                 audio_gain_db=gain, abitrate="128k")
+                 audio_gain_db=gain, abitrate="128k", progress=progress)
     db.update("takes", take["id"], proxy=str(out))
 
 

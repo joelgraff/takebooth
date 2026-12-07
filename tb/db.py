@@ -31,8 +31,21 @@ CREATE TABLE IF NOT EXISTS jobs (
 
 # columns added after the first release: (table, column, type)
 MIGRATIONS = [("takes", "kdenlive", "TEXT"),
+              ("takes", "sync_offset", "REAL"),      # legacy, replaced by the two below
               ("posts", "ig_done", "INTEGER DEFAULT 0"),
-              ("posts", "fb_done", "INTEGER DEFAULT 0")]
+              ("posts", "fb_done", "INTEGER DEFAULT 0"),
+              ("takes", "sync_video_id", "INTEGER"),
+              ("takes", "sync_delta", "REAL")]
+
+# takes.sync_offset was an absolute offset applied to every camera file. Convert it to a
+# correction of the first camera file (the one it was measured in), so the take renders
+# exactly as before but follows later session sync adjustments.
+CONVERT_SYNC_OFFSET = """
+UPDATE takes SET
+  sync_video_id = (SELECT MIN(v.id) FROM videos v WHERE v.audio_id = takes.audio_id),
+  sync_delta = sync_offset - (SELECT v.offset FROM videos v WHERE v.audio_id = takes.audio_id
+                              ORDER BY v.id LIMIT 1)
+WHERE sync_offset IS NOT NULL AND sync_video_id IS NULL"""
 
 _path = None
 
@@ -47,6 +60,7 @@ def init(path):
             cols = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
             if col not in cols:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
+        c.execute(CONVERT_SYNC_OFFSET)
 
 
 def conn():

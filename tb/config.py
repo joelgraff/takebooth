@@ -11,6 +11,7 @@ except ModuleNotFoundError:          # Python < 3.11
 DEFAULTS = {
     "data_dir": "~/takebooth",
     "server": {"host": "0.0.0.0", "port": 8765},
+    "recording": {"device": "default"},
     "schedule": {"weekday": "Tue", "time": "18:00"},
     "audio": {"lufs": -14.0, "true_peak": -1.0, "filters": ""},
     "video": {

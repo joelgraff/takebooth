@@ -15,7 +15,7 @@ def render_post(post_id, cfg, progress=lambda m: None):
     post = db.row("SELECT * FROM posts WHERE id=?", post_id)
     take = db.row("SELECT * FROM takes WHERE id=?", post["take_id"])
     audio = db.row("SELECT * FROM audios WHERE id=?", take["audio_id"])
-    videos = db.rows("SELECT * FROM videos WHERE audio_id=?", take["audio_id"])
+    videos = media.for_take(db.rows("SELECT * FROM videos WHERE audio_id=?", take["audio_id"]), take)
     if not videos:
         raise RuntimeError("this take has no camera footage")
     W, H = videos[0]["width"], videos[0]["height"]

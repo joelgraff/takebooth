@@ -39,6 +39,29 @@ that part shows black.
 Put the repertoire in `~/takebooth/songs.txt` (one title per line) so slates are matched
 to the exact titles.
 
+You can also record the piano audio from the Takebooth page. In the **Recording sessions**
+view, enter the song title once and start recording. After both the camera and audio are running,
+tap **Play sync chirp**. The laptop plays a short rising chirp captured by the camera microphone,
+and its click time becomes the synchronization anchor. The first take is automatic, so this marker
+does not split it. If recording continues
+into another take, tap **Mark another take** immediately before its key or clap and change the
+title only for a different song. The leading setup time before the sync note is trimmed. Stop the
+recording when finished, then select the camera's `.MP4`
+files from the page and Takebooth copies them from the camera/SD card into the staged session
+automatically. Then choose **Import and analyze**. Staging keeps the session out of the analyzer
+until the camera files are ready. Manual song markers replace spoken-title recognition.
+
+Audio capture uses the laptop's ALSA input. The default device is `default`; if needed, find a
+device with `arecord -l` and set it in `~/.config/takebooth/config.toml`:
+
+```toml
+[recording]
+device = "hw:1,0"
+```
+
+Restart the service after changing the device: `systemctl --user restart takebooth`. The service
+user must have permission to access the audio device.
+
 Afterwards copy the camera's `.MP4` files (skip the `.LRF` files) and the WAV into one new
 folder, e.g. `~/takebooth/inbox/2026-12-12/`. Takebooth waits until nothing in the folder has
 changed for about 15 seconds, then moves it to `projects/` and starts. The first session

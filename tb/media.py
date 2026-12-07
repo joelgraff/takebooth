@@ -4,12 +4,37 @@ import os
 import re
 import subprocess
 import tempfile
+import wave
 from fractions import Fraction
 
 import numpy as np
 
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mkv"}
 AUDIO_EXT = {".wav", ".flac", ".aif", ".aiff", ".mp3", ".m4a", ".ogg"}
+
+_sync_chirp_path = None
+
+
+def sync_chirp_samples(rate=8000):
+    duration = 0.42
+    t = np.arange(round(duration * rate), dtype=np.float64) / rate
+    phase = 2 * np.pi * (700 * t + 0.5 * (2600 - 700) / duration * t * t)
+    envelope = np.sin(np.pi * t / duration) ** 2
+    return (0.7 * envelope * np.sin(phase)).astype(np.float32)
+
+
+def play_sync_chirp():
+    global _sync_chirp_path
+    if not _sync_chirp_path or not os.path.exists(_sync_chirp_path):
+        fd, _sync_chirp_path = tempfile.mkstemp(prefix="takebooth-sync-", suffix=".wav")
+        os.close(fd)
+        samples = sync_chirp_samples(48000)
+        with wave.open(_sync_chirp_path, "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(48000)
+            wav.writeframes((samples * 32767).astype("<i2").tobytes())
+    run(["paplay", _sync_chirp_path])
 
 
 def run(cmd):
@@ -42,7 +67,51 @@ def probe(path):
             out.update(has_video=True, width=w, height=h, fps=fps)
         elif s["codec_type"] == "audio" and not out["has_audio"]:
             out.update(has_audio=True, channels=int(s.get("channels", 1)))
+    tags = [info["format"].get("tags", {})] + [s.get("tags", {}) for s in info["streams"]]
+    timecode = next((t["timecode"] for t in tags if t.get("timecode")), None)
+    created = next((t["creation_time"] for t in tags if t.get("creation_time")), None)
+    out["timecode_seconds"] = timecode_seconds(timecode, out.get("fps"))
+    out["created_seconds"] = _iso_seconds(created)
     return out
+
+
+def timecode_seconds(timecode, fps):
+    """Start timecode (HH:MM:SS:FF, or HH:MM:SS;FF drop-frame) as seconds, or None."""
+    if not timecode or not fps:
+        return None
+    m = re.fullmatch(r"(\d+):(\d+):(\d+)([:;.,])(\d+)", timecode.strip())
+    rate = fps_float(fps)
+    if not m or rate <= 0:
+        return None
+    h, mi, s, sep, f = int(m[1]), int(m[2]), int(m[3]), m[4], int(m[5])
+    nominal = round(rate)
+    frames = ((h * 60 + mi) * 60 + s) * nominal + f
+    if sep in ";.,":                      # drop-frame: 2 frame numbers skipped per minute
+        minutes = h * 60 + mi             # (4 at 59.94), except every tenth minute
+        frames -= round(nominal / 15) * (minutes - minutes // 10)
+    return frames / rate
+
+
+def _iso_seconds(stamp):
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    except (AttributeError, ValueError):
+        return None
+
+
+def camera_clocks(infos):
+    """Camera start times (seconds, comparable within a session) for probed files, or None.
+
+    The timecode is frame-accurate but may restart when the camera is power-cycled, so it's
+    used only when it agrees with the files' creation times (1 s resolution) to within 2.5 s."""
+    tc = [i.get("timecode_seconds") for i in infos]
+    ct = [i.get("created_seconds") for i in infos]
+    if tc and all(t is not None for t in tc):
+        if any(c is None for c in ct) or all(
+                abs((tc[k] - tc[0]) - (ct[k] - ct[0])) < 2.5 for k in range(len(infos))):
+            return tc
+    return ct
 
 
 def fps_float(fps):
@@ -136,6 +205,15 @@ def pieces_for(videos, a0, a1):
     return out
 
 
+def for_take(videos, take):
+    """The session's camera files as this take sees them: a take synced from its own chirp
+    shifts only the camera file that chirp was found in."""
+    vid, delta = take.get("sync_video_id"), take.get("sync_delta")
+    if vid is None or delta is None:
+        return videos
+    return [{**v, "offset": v["offset"] + delta} if v["id"] == vid else v for v in videos]
+
+
 def coverage(videos, a0, a1):
     p = pieces_for(videos, a0, a1)
     vid = sum(e - s for k, s, e, _ in p if k == "video")
@@ -189,7 +267,7 @@ def loudnorm_audio(audio_path, channel, a0, a1, out_wav, lufs, tp, filters=""):
 
 def render(videos, audio, a0, a1, out, *, canvas, fps, vf_after="", af="anull",
            fade_in=0.0, fade_out=0.0, crf=18, preset="veryfast", audio_wav=None,
-           audio_gain_db=0.0, abitrate="256k"):
+           audio_gain_db=0.0, abitrate="256k", progress=None):
     """Render audio-time [a0,a1]: video from the session's camera files, audio from
     the mic recording (or a prepared wav that already covers exactly [a0,a1])."""
     W, H = canvas
@@ -216,10 +294,30 @@ def render(videos, audio, a0, a1, out, *, canvas, fps, vf_after="", af="anull",
         achain += f",afade=t=out:st={st:.3f}:d={fade_out}"
     filt = f"{vfilt};{chain}[vout];{achain},apad[aout]"
     tmp = out + ".part.mp4"
-    run(["ffmpeg", "-v", "error", "-nostdin", "-y", *vargs, *aargs,
-         "-filter_complex", filt, "-map", "[vout]", "-map", "[aout]", "-t", f"{dur:.4f}",
-         "-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-pix_fmt", "yuv420p",
-         "-c:a", "aac", "-b:a", abitrate, "-movflags", "+faststart", tmp])
+    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", *vargs, *aargs,
+           "-filter_complex", filt, "-map", "[vout]", "-map", "[aout]", "-t", f"{dur:.4f}",
+           "-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-pix_fmt", "yuv420p",
+           "-c:a", "aac", "-b:a", abitrate, "-movflags", "+faststart", tmp,
+           "-progress", "pipe:1"]
+    last_percent = -1
+    with tempfile.TemporaryFile() as error_log:
+        process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=error_log, text=True)
+        if process.stdout:
+            for line in process.stdout:
+                key, _, value = line.strip().partition("=")
+                if key in ("out_time_us", "out_time_ms"):
+                    try:
+                        micros = float(value) if key == "out_time_us" else float(value) * 1000
+                        percent = min(100, max(0, round(micros / max(dur * 1_000_000, 1) * 100)))
+                    except ValueError:
+                        continue
+                    if progress and percent != last_percent:
+                        last_percent = percent
+                        progress(percent)
+        returncode = process.wait()
+        if returncode != 0:
+            error_log.seek(0)
+            raise RuntimeError("ffmpeg failed:\n" + error_log.read().decode(errors="replace")[-2000:])
     os.replace(tmp, out)
 
 
