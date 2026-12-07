@@ -123,6 +123,24 @@ def _note_fingerprint(path, at, channel=None):
 CHIRP_RATE = 8000
 MIN_CHIRP_SCORE = 0.2     # real chirps score ~0.4; room noise and piano stay under ~0.13
 
+# Each sync method scores on its own scale; below these an offset is worth checking by eye.
+LOW_CONFIDENCE = {"chirp": 0.3, "marker": 8.0, "music": 8.0}
+METHOD_NAMES = {"chirp": "sync chirp", "marker": "sync note", "music": "music match"}
+
+
+def sync_note(method, conf, expected=None):
+    """Progress text for how a camera file was placed, flagging results to check."""
+    text = f"{METHOD_NAMES[method]}, confidence {conf:.2f}" if method == "chirp" else \
+        f"{METHOD_NAMES[method]}, confidence {conf:.0f}"
+    if expected and method != expected:
+        return f"{text}, no {METHOD_NAMES[expected]} found - check it"
+    return f"{text}, LOW - check it" if conf < LOW_CONFIDENCE[method] else text
+
+
+def sync_rank(method, conf):
+    """Sort key across methods: a confident result first, then marker over music, then score."""
+    return conf >= LOW_CONFIDENCE[method], method != "music", conf
+
 
 def chirp_scores(video_path):
     """Normalized match of the sync chirp at every sample of the camera audio (CHIRP_RATE)."""
@@ -355,7 +373,10 @@ def marked_sync_offset(F_video, F_audio, marker_time, validation_times=(),
 
 def sync_video(video_path, vid_dur, F_audio, audio_path, audio_channel, marker_time=None,
                validation_times=(), marker_method=None):
-    """Offset such that audio_time = video_time + offset, and a confidence score."""
+    """(offset, confidence, method) such that audio_time = video_time + offset.
+
+    method is "chirp", "marker" or "music"; each scores confidence on its own scale
+    (see LOW_CONFIDENCE)."""
     Fv = features(video_path)
     if marker_time is not None:
         marked = (sync_chirp_offset(video_path, marker_time, validation_times)
@@ -363,15 +384,15 @@ def sync_video(video_path, vid_dur, F_audio, audio_path, audio_channel, marker_t
                   marked_sync_offset(Fv, F_audio, marker_time, validation_times,
                                      video_path, audio_path, audio_channel))
         if marked:
-            return marked
+            return (*marked, "chirp" if marker_method == "chirp" else "marker")
     music = _music_offset(Fv, F_audio, video_path, vid_dur, audio_path, audio_channel)
     if marker_time is not None and marker_method == "chirp":
         # the chirps couldn't place this file on their own (e.g. it holds only one chirp):
         # use the music match to tell which marker's chirp it is, then lock onto that chirp
         snapped = chirp_near(video_path, vid_dur, music[0], (marker_time, *validation_times))
         if snapped:
-            return snapped
-    return music
+            return (*snapped, "chirp")
+    return (*music, "music")
 
 
 def chirp_near(video_path, vid_dur, offset, marker_times, window_seconds=1.5):
@@ -607,15 +628,17 @@ def ingest(session_id, cfg, progress=lambda m: None):
                 progress(f"Syncing {p.name} to {Path(a['path']).name}")
                 matches_recording = Path(a["path"]).name == recording_data.get("audio_file")
                 marker = sync_time if matches_recording else None
-                off, conf = sync_video(str(p), info["duration"], a["F"], a["path"],
-                                       a["channel"], marker,
-                                       validation_times if matches_recording else (),
-                                       sync_method if matches_recording else None)
-                if best is None or conf > best[2]:
-                    best = (a, off, conf)
-            a, off, conf = best
+                off, conf, how = sync_video(str(p), info["duration"], a["F"], a["path"],
+                                            a["channel"], marker,
+                                            validation_times if matches_recording else (),
+                                            sync_method if matches_recording else None)
+                expected = (None if marker is None
+                            else "chirp" if sync_method == "chirp" else "marker")
+                if best is None or sync_rank(how, conf) > sync_rank(best[3], best[2]):
+                    best = (a, off, conf, how, expected)
+            a, off, conf, how, expected = best
             progress(f"{p.name}: starts {off:+.2f}s into {Path(a['path']).name} "
-                     f"(sync confidence {conf:.0f}{', LOW - check it' if conf < 8 else ''})")
+                     f"({sync_note(how, conf, expected)})")
         else:
             # no separate recorder: the camera's own audio is the mic (e.g. phone + interface)
             ch = media.channel_mode(str(p), info["duration"])

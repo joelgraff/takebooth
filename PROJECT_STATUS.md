@@ -39,7 +39,7 @@ The generated take 2 and take 3 proxies are not the same file. Frame MD5s differ
 ## Known Risks / Review Targets
 
 - Chirp matching currently assumes the camera microphone clearly records the laptop chirp. Low speaker volume, automatic gain, clipping, or a noisy room can reduce confidence.
-- `sync_chirp_offset()` should gain an explicit minimum-confidence rejection path before silently falling back to music matching.
+- Chirp peaks below `MIN_CHIRP_SCORE` (0.2) are ignored; real chirps score about 0.37-0.41. The analysis log flags a chirp match below 0.3, a music match below 8, and any music fallback in a chirp session ("no sync chirp found - check it"), using `LOW_CONFIDENCE` in `tb/analyze.py`.
 - A take without a correction uses its camera files' own offsets. The correction is relative to one file's offset, so the session sync slider moves corrected takes too. Older `takes.sync_offset` values are converted to corrections on startup (`db.CONVERT_SYNC_OFFSET`).
 - Multiple camera files (`chirp_session_offsets`): every file's chirp hypotheses are scored only on markers inside that file, then all files are placed together using the cameras' start times (`media.camera_clocks`: drop-frame-aware timecode, frame-accurate, used when it agrees with `creation_time`; otherwise `creation_time`, 1 s). A file holding a single chirp is placed by the others; a file with no chirp gets its timecode position. Validated on `test-split-multi-clip-2026-12-07` (timecode gap 43.844 s vs chirps 43.851 s) and `testsplit-2026-12-07-3` (46.480 s vs 46.473 s).
 - Music matching (`_music_offset`) proved unreliable on these sessions (0.6 s and ~30 s errors); it's only a last resort for a single camera file without a clear chirp hypothesis.
