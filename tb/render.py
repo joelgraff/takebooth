@@ -3,7 +3,9 @@ import os
 import re
 import shutil
 
-from . import db, media
+import json
+
+from . import clips, db, media
 
 
 def slugify(s):
@@ -47,31 +49,41 @@ def render_post(post_id, cfg, progress=lambda m: None):
     finally:
         os.unlink(wav)
 
-    # --- vertical clip, 9:16
-    vert = outdir / f"{slug}_vertical.mp4"
-    a0, a1 = base + post["clip_in"], base + post["clip_out"]
-    progress("Rendering vertical clip: levelling audio")
-    wav = media.temp_wav()
-    try:
-        media.loudnorm_audio(audio["path"], audio["channel"], a0, a1, wav, a["lufs"], a["true_peak"],
-                             a.get("filters", ""))
-        if W * 16 > H * 9:
-            cw = int(H * 9 / 16) // 2 * 2
-            cx = int((W - cw) * min(max(post["crop_x"], 0.0), 1.0)) // 2 * 2
-            vf = f"crop={cw}:{H}:{cx}:0,scale=1080:1920,setsar=1"
-        else:
-            vf = ("scale=1080:1920:force_original_aspect_ratio=decrease,"
-                  "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1")
-        progress("Rendering vertical clip: video")
-        media.render(videos, audio, a0, a1, str(vert), canvas=(W, H), fps=fps, vf_after=vf,
-                     fade_in=v["clip_fade"], fade_out=v["clip_fade"],
-                     crf=v["crf"] + 2, preset=v["preset"], audio_wav=wav)
-    finally:
-        os.unlink(wav)
+    # --- vertical clips, 9:16
+    post_clips = [{k: c[k] for k in ("clip_in", "clip_out", "crop_x")} for c in clips.of(post)]
+    for n, clip in enumerate(post_clips, 1):
+        name = "vertical" if len(post_clips) == 1 else f"vertical-{n}"
+        label = "vertical clip" if len(post_clips) == 1 else f"vertical clip {n} of {len(post_clips)}"
+        vert = outdir / f"{slug}_{name}.mp4"
+        a0, a1 = base + clip["clip_in"], base + clip["clip_out"]
+        progress(f"Rendering {label}: levelling audio")
+        wav = media.temp_wav()
+        try:
+            media.loudnorm_audio(audio["path"], audio["channel"], a0, a1, wav, a["lufs"],
+                                 a["true_peak"], a.get("filters", ""))
+            progress(f"Rendering {label}: video")
+            media.render(videos, audio, a0, a1, str(vert), canvas=(W, H), fps=fps,
+                         vf_after=vertical_filter(W, H, clip["crop_x"]),
+                         fade_in=v["clip_fade"], fade_out=v["clip_fade"],
+                         crf=v["crf"] + 2, preset=v["preset"], audio_wav=wav)
+        finally:
+            os.unlink(wav)
+        clip["file"] = str(vert)
 
     (outdir / "caption.txt").write_text(post["caption"] or "")
-    db.update("posts", post_id, youtube_file=str(yt), vertical_file=str(vert),
+    db.update("posts", post_id, youtube_file=str(yt), clips=json.dumps(post_clips),
+              vertical_file=post_clips[0]["file"] if post_clips else None,
               status="ready", error="")
+
+
+def vertical_filter(W, H, crop_x):
+    """Crop a 9:16 window from landscape footage (crop_x 0 = left, 1 = right) at 1080x1920."""
+    if W * 16 > H * 9:
+        cw = int(H * 9 / 16) // 2 * 2
+        cx = int((W - cw) * min(max(crop_x, 0.0), 1.0)) // 2 * 2
+        return f"crop={cw}:{H}:{cx}:0,scale=1080:1920,setsar=1"
+    return ("scale=1080:1920:force_original_aspect_ratio=decrease,"
+            "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1")
 
 
 def delete_files(post):

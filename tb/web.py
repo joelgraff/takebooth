@@ -5,11 +5,13 @@ from pathlib import Path
 
 from flask import Flask, abort, jsonify, request, send_file
 
-from . import db, recording, render, schedule, worker
+import json
+
+from . import clips, db, recording, render, schedule, worker
 
 STATIC = Path(__file__).parent / "static"
 
-TAKE_FIELDS = {"song", "caption", "full_in", "full_out", "clip_in", "clip_out", "crop_x", "status"}
+TAKE_FIELDS = {"song", "caption", "full_in", "full_out", "crop_x", "status"}
 POST_FIELDS = {"slot", "caption", "title", "youtube_done", "ig_done", "fb_done", "tiktok_done"}
 
 
@@ -27,7 +29,8 @@ def create_app(cfg):
         return jsonify(jobs=jobs, last_failed=failed[0] if failed else None,
                        schedule=f"{cfg['schedule']['weekday']} {cfg['schedule']['time']}",
                        inbox=str(cfg.inbox), waiting=worker.pending_inbox(cfg),
-                       recording=recording.state())
+                       recording=recording.state(),
+                       clip_seconds=cfg["video"]["default_clip_seconds"])
 
     @app.get("/api/recording")
     def recording_status():
@@ -127,13 +130,23 @@ def create_app(cfg):
 
     @app.get("/api/sessions/<int:sid>/takes")
     def takes(sid):
-        return jsonify(db.rows("SELECT * FROM takes WHERE session_id=? ORDER BY idx", sid))
+        return jsonify([clips.public(t) for t in
+                        db.rows("SELECT * FROM takes WHERE session_id=? ORDER BY idx", sid)])
 
     @app.patch("/api/takes/<int:tid>")
     def edit_take(tid):
-        vals = {k: v for k, v in (request.json or {}).items() if k in TAKE_FIELDS}
+        t = db.row("SELECT * FROM takes WHERE id=?", tid)
+        if not t:
+            abort(404)
+        body = request.json or {}
+        vals = {k: v for k, v in body.items() if k in TAKE_FIELDS}
+        if "clips" in body:
+            try:
+                vals["clips"] = json.dumps(clips.clean(body["clips"], t["a_end"] - t["a_start"]))
+            except ValueError as e:
+                abort(400, str(e))
         db.update("takes", tid, **vals)
-        return jsonify(db.row("SELECT * FROM takes WHERE id=?", tid))
+        return jsonify(clips.public(db.row("SELECT * FROM takes WHERE id=?", tid)))
 
     @app.post("/api/takes/<int:tid>/queue")
     def queue(tid):
@@ -143,18 +156,22 @@ def create_app(cfg):
         if (t["coverage"] or 0) < 0.01:
             abort(400, "No camera footage for this take.")
         slot = schedule.next_free_slot(cfg)
+        take_clips = clips.of(t)
+        first = take_clips[0] if take_clips else {}
         pid = db.insert("posts", take_id=tid, title=t["song"], caption=t["caption"],
-                        full_in=t["full_in"], full_out=t["full_out"], clip_in=t["clip_in"],
-                        clip_out=t["clip_out"], crop_x=t["crop_x"], slot=slot,
-                        status="rendering", created=db.now())
+                        full_in=t["full_in"], full_out=t["full_out"],
+                        clip_in=first.get("clip_in"), clip_out=first.get("clip_out"),
+                        crop_x=first.get("crop_x", t["crop_x"]), clips=json.dumps(take_clips),
+                        slot=slot, status="rendering", created=db.now())
         db.update("takes", tid, status="keeper")
         worker.add("render", pid)
-        return jsonify(db.row("SELECT * FROM posts WHERE id=?", pid))
+        return jsonify(clips.public(db.row("SELECT * FROM posts WHERE id=?", pid)))
 
     @app.get("/api/posts")
     def posts():
-        return jsonify(db.rows("""SELECT p.*, t.song, t.take_no, t.session_id FROM posts p
-            LEFT JOIN takes t ON t.id=p.take_id ORDER BY p.slot"""))
+        return jsonify([clips.public(p) for p in db.rows(
+            """SELECT p.*, t.song, t.take_no, t.session_id FROM posts p
+               LEFT JOIN takes t ON t.id=p.take_id ORDER BY p.slot""")])
 
     @app.patch("/api/posts/<int:pid>")
     def edit_post(pid):
@@ -222,9 +239,18 @@ def create_app(cfg):
         return send_file(t["proxy"], mimetype="video/mp4", conditional=True)
 
     @app.get("/media/post/<int:pid>/<kind>")
-    def post_file(pid, kind):
+    @app.get("/media/post/<int:pid>/<kind>/<int:n>")
+    def post_file(pid, kind, n=1):
         p = db.row("SELECT * FROM posts WHERE id=?", pid)
-        f = p and p.get({"youtube": "youtube_file", "vertical": "vertical_file"}.get(kind, ""))
+        if not p:
+            abort(404)
+        if kind == "youtube":
+            f = p["youtube_file"]
+        elif kind == "vertical":
+            post_clips = clips.of(p)
+            f = post_clips[n - 1].get("file") if 1 <= n <= len(post_clips) else None
+        else:
+            f = None
         if not f or not os.path.exists(f):
             abort(404)
         return send_file(f, mimetype="video/mp4", conditional=True,

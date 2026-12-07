@@ -35,7 +35,9 @@ MIGRATIONS = [("takes", "kdenlive", "TEXT"),
               ("posts", "ig_done", "INTEGER DEFAULT 0"),
               ("posts", "fb_done", "INTEGER DEFAULT 0"),
               ("takes", "sync_video_id", "INTEGER"),
-              ("takes", "sync_delta", "REAL")]
+              ("takes", "sync_delta", "REAL"),
+              ("takes", "clips", "TEXT"),            # JSON list; see tb/clips.py
+              ("posts", "clips", "TEXT")]
 
 # takes.sync_offset was an absolute offset applied to every camera file. Convert it to a
 # correction of the first camera file (the one it was measured in), so the take renders
