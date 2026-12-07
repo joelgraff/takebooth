@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import db, media
+from . import db, media, videos
 
 RATE = 16000
 HOP = 160                 # 10 ms frames
@@ -711,16 +711,13 @@ def ingest(session_id, cfg, progress=lambda m: None):
             song = c["song"] or "Untitled"
             counts[song] = counts.get(song, 0) + 1
             take_no = c["take_no"] or counts[song]
-            clip_in = t["full_in"]
-            clip_out = min(t["full_out"], clip_in + cfg["video"]["default_clip_seconds"])
             idx += 1
             take_videos = media.for_take(vids_a, c)
             db.insert("takes", session_id=session_id, audio_id=a["id"], idx=idx,
                       song=song, take_no=take_no, slate=c["slate"],
                       a_start=t["a_start"], a_end=t["a_end"],
                       full_in=t["full_in"], full_out=t["full_out"],
-                      clip_in=clip_in, clip_out=clip_out,
-                      crop_x=cfg["video"]["default_crop_x"],
+                      videos=json.dumps(videos.master(t["full_in"], t["full_out"])),
                       caption=cfg["caption"]["template"].format(song=song),
                       coverage=media.coverage(take_videos, t["a_start"], t["a_end"]),
                       sync_video_id=c.get("sync_video_id"), sync_delta=c.get("sync_delta"))

@@ -9,11 +9,13 @@ A weekly recording pipeline for piano videos. It runs on a Linux laptop:
 3. Takebooth **syncs** each camera file to the audio recording, **finds each take** from the
    spoken slate and clap, and makes small preview videos.
 4. On a phone, **review** the takes and pick one of two paths for each:
-   - **Queue for release:** set the start/end of the full version, add one or more vertical
-     clips (type each start/end time, or scrub the video and tap **Set to here**), set each
-     clip's framing, and write the caption. Takebooth renders a 16:9 full version (YouTube) and
-     a 9:16 video for each clip (Reels / Shorts / TikTok) with EQ'd, loudness-matched audio,
-     and puts them in the next weekly release slot.
+   - **Queue for release:** a take is the master recording, and you make videos from it, each
+     with its own format (YouTube 16:9, Reel 9:16, Instagram 4:5), start and end, and crop
+     window. A new take starts with a YouTube copy of the whole take; add more with
+     **+ New video**. Set a time by typing it (1:23.5) or by scrubbing and pressing **Start** /
+     **End** (keys I and O); drag the crop window on the preview and zoom it. Videos share the
+     take's caption unless you give one its own. Queueing renders every video with EQ'd,
+     loudness-matched audio into the next weekly release slot, to post together.
    - **Make Kdenlive project:** writes a ready-to-edit Kdenlive project into the session's
      `edit/` folder with the camera footage and untouched piano audio already lined up.
 5. The **release queue** holds the finished files and captions. Upload them on the release day

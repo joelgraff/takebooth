@@ -67,11 +67,6 @@
           border-top: 1px solid var(--line); }
   .take:first-of-type { border-top: 0; }
   .take.rejected { opacity: .45; }
-  .vwrap { position: relative; overflow: hidden; border-radius: 10px; background: #000; }
-  .vwrap video { display: block; width: 100%; height: auto; max-height: 60vh; }
-  .crop { position: absolute; top: 0; bottom: 0; border: 2px solid rgba(255,255,255,.85);
-          box-shadow: 0 0 0 9999px rgba(0,0,0,.42); pointer-events: none; display: none; }
-  .vwrap.showcrop .crop { display: block; }
   label.f { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin: 12px 0 4px; }
   input[type=text], input[type=datetime-local], input[type=file], textarea {
     width: 100%; font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line);
@@ -79,15 +74,52 @@
   textarea { min-height: 84px; resize: vertical; }
   input[type=file] { font-size: 14px; }
   input[type=range] { width: 100%; accent-color: var(--accent); }
-  .marks { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; }
-  .marks .t { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 62px; }
-  .mk { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
-  .marks label { display: block; font-size: 13px; font-weight: 600; color: var(--muted); }
-  input.time { width: 86px; font: inherit; font-variant-numeric: tabular-nums; color: var(--ink);
+  input.time { width: 82px; font: inherit; font-variant-numeric: tabular-nums; color: var(--ink);
                background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 5px 7px; }
   input.time.bad { border-color: var(--warn); }
-  .clip { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-top: 8px; }
-  .clip.on { border-color: var(--accent); }
+  main:has(.editor) { max-width: 1320px; }
+  .editor { --stage-h: calc(100vh - var(--head, 104px) - 200px); display: grid; gap: 22px; align-items: start;
+            grid-template-columns: minmax(330px, 410px) minmax(0, 1fr); }
+  .ed-list { grid-column: 1; grid-row: 1; position: sticky; top: calc(var(--head, 104px) + 8px);
+             max-height: calc(100vh - var(--head, 104px) - 16px); overflow-y: auto; padding: 2px 8px 24px 2px; }
+  .ed-stage { grid-column: 2; grid-row: 1; position: sticky; top: calc(var(--head, 104px) + 8px); }
+  @media (max-width: 860px) {
+    .editor { grid-template-columns: minmax(0, 1fr); gap: 10px; --stage-h: 32vh; }
+    .ed-stage { grid-column: 1; grid-row: 1; top: var(--head, 104px); z-index: 4; background: var(--bg);
+                padding: 6px 0; }
+    .ed-list { grid-row: 2; position: static; max-height: none; overflow: visible; }
+    .hint { display: none; }
+  }
+  .vwrap { position: relative; overflow: hidden; border-radius: 10px; background: #000; margin: 0 auto;
+           touch-action: none; }
+  .vwrap video { display: block; width: 100%; height: 100%; }
+  .crop { position: absolute; border: 2px solid rgba(255,255,255,.9); box-shadow: 0 0 0 9999px rgba(0,0,0,.45);
+          cursor: move; display: none; touch-action: none; }
+  .transport { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+  .transport input[type=range], .framing input[type=range] { flex: 1; }
+  .framing .row { margin-top: 8px; }
+  .framing #res { margin-top: 4px; }
+  .clock { font-variant-numeric: tabular-nums; font-size: 14px; min-width: 52px; text-align: right; }
+  .hint { margin: 10px 0 0; font-size: 13px; }
+  .vid { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; font: inherit;
+         color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+         padding: 8px 10px; margin-bottom: 8px; cursor: pointer; }
+  button.vid:hover { border-color: var(--accent); }
+  .vid.on { border: 2px solid var(--accent); padding: 9px 11px; cursor: default; }
+  .seg { display: flex; margin: 8px 0 4px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { flex: 1; font: inherit; font-size: 13px; padding: 6px 4px; border: 0; background: var(--card);
+                color: var(--ink); cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button span { color: var(--muted); font-size: 12px; }
+  .seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .seg button.on span { color: inherit; }
+  .trow { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+  .trow .btn.primary { min-width: 56px; }
+  .pair { display: inline-flex; }
+  .pair .btn:first-child { border-radius: 9px 0 0 9px; }
+  .pair .btn:last-child { border-radius: 0 9px 9px 0; border-left: 0; }
+  .newvid { width: 100%; border-style: dashed !important; margin-bottom: 4px; }
+  .owncap { margin-top: 10px; font-size: 14px; gap: 6px; }
   .sec { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 4px; }
   .warn { color: var(--warn); font-size: 13px; }
   .back { background: none; border: 0; color: var(--accent); font: inherit; padding: 0; margin-bottom: 8px; }
@@ -121,6 +153,8 @@ const parseTime = s => {
 };
 const dur = t => { t = Math.round(t); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
 let state = { view: "sessions", session: null, take: null, status: {} };
+const setHead = () => document.documentElement.style.setProperty("--head", `${$("header").offsetHeight}px`);
+addEventListener("resize", setHead); setHead();
 
 async function api(path, opts = {}) {
   if (opts.json) { opts.body = JSON.stringify(opts.json); opts.headers = {"Content-Type": "application/json"}; }
@@ -326,149 +360,230 @@ async function applySessionSync(slider) {
 }
 
 // ---------------------------------------------------------------- editor
-let T = null, saveTimer = null;
+// A take is the master recording; each of its videos is a cut with its own format, start and
+// end, and crop window. The list on the left edits the selected video; the preview on the
+// right stays in view and shows that video's crop window, which can be dragged.
+const FORMATS = {youtube: ["YouTube", 16 / 9, "16:9"], reel: ["Reel", 9 / 16, "9:16"],
+                 instagram: ["Instagram", 4 / 5, "4:5"]};
+function videoName(list, i) {     // "YouTube", or "Reel 2" when there's more than one Reel
+  const same = list.map((x, j) => x.format === list[i].format ? j : -1).filter(j => j >= 0);
+  return FORMATS[list[i].format][0] + (same.length > 1 ? ` ${same.indexOf(i) + 1}` : "");
+}
+let T = null, saveTimer = null, sel = 0, stopAt = null;
+const cur = () => T.videos[sel];
+const takeLen = () => T.a_end - T.a_start;
+
 async function viewEdit() {
   if (!takeCache.find(t => t.id === state.take)) takeCache = await api(`/api/sessions/${state.session}/takes`);
-  T = {...takeCache.find(t => t.id === state.take)};
-  activeClip = 0;
+  T = structuredClone(takeCache.find(t => t.id === state.take));
+  sel = 0; stopAt = null;
+  const noVideo = T.coverage < 0.01;
   $("#main").innerHTML = `
-    <button class="back" onclick="go('takes', ${state.session})">‹ All takes</button>
-    <div class="row between"><h2 style="margin:0">${esc(T.song)} · take ${T.take_no}</h2>
-      ${T.status === "keeper" ? `<span class="chip ok">queued</span>` : ""}</div>
-    ${T.coverage < 0.98 ? `<div class="warn" style="margin:6px 0">${T.coverage < 0.01
-      ? "The camera wasn't recording during this take, so it can't be released."
-      : "The camera wasn't rolling for part of this take; those parts show black."}</div>` : ""}
-    <div class="vwrap" id="vw" style="margin-top:8px">
-      <video id="v" src="/media/proxy/${T.id}?v=${Date.now()}" playsinline controls preload="metadata"></video>
-      <div class="crop" id="crop"></div></div>
-
-    <div class="sec"><label class="f">Song title</label>
-      <input type="text" id="song" value="${esc(T.song)}" oninput="T.song=this.value; save()"></div>
-
-    <div class="sec"><label class="f">Full version (YouTube) · <span id="flen"></span></label>
-      <div class="marks">${markRow("full_in", "Start")}${markRow("full_out", "End")}</div></div>
-
-    <div class="sec"><label class="f">Vertical clips (Reels, Shorts, TikTok)</label>
-      <p class="muted" style="margin:0">Type a time (for example 1:23.5), or scrub the video and tap
-        <b>Set to here</b>.</p>
-      <div id="clips"></div>
-      <div class="row" style="margin-top:8px">
-        <button class="btn small" onclick="addClip()">+ Add clip at playhead</button></div></div>
-
-    <div class="sec"><label class="f">Caption</label>
-      <textarea id="cap" oninput="T.caption=this.value; save()">${esc(T.caption)}</textarea></div>
-
-    <div class="sec"><label class="f">Edit it yourself</label>
-      <div class="row wrap"><button class="btn small" onclick="makeKdenlive()" ${T.coverage < 0.01 ? "disabled" : ""}>
-        ${T.kdenlive && T.kdenlive !== "pending" ? "Remake Kdenlive project" : "Make Kdenlive project"}</button>
-        <span class="muted" id="kdinfo">${kdInfo(T)}</span></div>
-      <p class="muted" style="margin:6px 0 0">Saved in the session's <code>edit</code> folder: synced camera footage on V1
-        and the untouched piano audio on A1, trimmed to your start/end marks plus 2 seconds each side.</p></div>
-
-    <div class="row between" style="margin-top:16px">
-      <button class="btn ${T.status === "rejected" ? "" : "danger"}" onclick="toggleReject()">
-        ${T.status === "rejected" ? "Un-skip" : "Skip this take"}</button>
-      <button class="btn primary" onclick="queueTake()" ${T.coverage < 0.01 ? "disabled" : ""}>Queue for release</button>
-    </div>
-    <p class="muted">Queueing renders the full version and every vertical clip, and gives them the next open
-      weekly slot.</p>`;
+    <div class="editor">
+      <div class="ed-stage">
+        <div class="vwrap" id="vw">
+          <video id="v" src="/media/proxy/${T.id}?v=${Date.now()}" playsinline preload="metadata"></video>
+          <div class="crop" id="crop" onpointerdown="dragCrop(event)" title="Drag to move the crop window"></div></div>
+        <div class="transport">
+          <button class="btn small" id="playBtn" onclick="togglePlay()" aria-label="Play or pause">▶</button>
+          <input type="range" id="scrub" min="0" max="${takeLen().toFixed(2)}" step="0.01" value="0"
+            oninput="$('#v').currentTime = +this.value" aria-label="Position in the take">
+          <span class="clock" id="clock">0:00.0</span></div>
+        <div class="framing" id="framing"></div>
+        <p class="muted hint">Keys: Space play/pause · I set start · O set end · ← → move ½ second</p>
+      </div>
+      <div class="ed-list">
+        <button class="back" onclick="go('takes', ${state.session})">‹ All takes</button>
+        ${noVideo ? `<div class="warn" style="margin:6px 0">The camera wasn't recording during this take, so it can't be released.</div>`
+          : T.coverage < 0.98 ? `<div class="warn" style="margin:6px 0">The camera wasn't rolling for part of this take; those parts show black.</div>` : ""}
+        <label class="f" for="song" style="margin-top:4px">Song title · take ${T.take_no}</label>
+        <input type="text" id="song" value="${esc(T.song)}" oninput="T.song=this.value; save()">
+        <label class="f">Videos</label>
+        <div id="vids"></div>
+        <button class="btn small newvid" onclick="addVideo()">+ New video</button>
+        <label class="f" for="cap">Caption, shared by all videos</label>
+        <textarea id="cap" oninput="T.caption=this.value; save()">${esc(T.caption)}</textarea>
+        <div class="sec"><label class="f">Edit it yourself</label>
+          <div class="row wrap"><button class="btn small" onclick="makeKdenlive()" ${noVideo ? "disabled" : ""}>
+            ${T.kdenlive && T.kdenlive !== "pending" ? "Remake Kdenlive project" : "Make Kdenlive project"}</button>
+            <span class="muted" id="kdinfo">${kdInfo(T)}</span></div>
+          <p class="muted" style="margin:6px 0 0">Saved in the session's <code>edit</code> folder: synced camera footage on V1
+            and the untouched piano audio on A1, covering all your videos plus 2 seconds each side.</p></div>
+        <div class="row between" style="margin-top:16px">
+          <button class="btn ${T.status === "rejected" ? "" : "danger"}" onclick="toggleReject()">
+            ${T.status === "rejected" ? "Un-skip" : "Skip this take"}</button>
+          <button class="btn primary" onclick="queueTake()" ${noVideo ? "disabled" : ""}>Queue for release</button></div>
+        <p class="muted">Queueing renders every video and gives them the next open weekly slot, to post together.</p>
+      </div>
+    </div>`;
   const v = $("#v");
-  v.addEventListener("loadedmetadata", () => { drawCrop(); if (v.currentTime < T.full_in) v.currentTime = T.full_in; });
-  v.addEventListener("timeupdate", () => {
-    if (clipStop !== null && T.clips[clipStop] && v.currentTime >= T.clips[clipStop].clip_out) {
-      v.pause(); clipStop = null; }
+  v.addEventListener("loadedmetadata", () => {
+    const vw = $("#vw");
+    vw.style.aspectRatio = `${v.videoWidth} / ${v.videoHeight}`;
+    vw.style.maxWidth = `calc(var(--stage-h) * ${v.videoWidth / v.videoHeight})`;
+    if (cur()) v.currentTime = cur().start;
+    drawCrop();
   });
-  renderClips();
-}
-// A mark is a time in the take: the full version's (i = -1) or vertical clip i's start or end.
-const getMark = (k, i) => i < 0 ? T[k] : T.clips[i][k];
-function setMark(k, i, t) { if (i < 0) T[k] = t; else { T.clips[i][k] = t; activeClip = i; } }
-function markRow(k, label, i = -1) {
-  const id = i < 0 ? k : `${k}_${i}`;
-  return `<div class="t"><label for="t_${id}">${label}</label>
-      <input class="time" id="t_${id}" inputmode="decimal" autocomplete="off"
-        onchange="typeMark(this, '${k}', ${i})" onfocus="activeClip=${i < 0 ? "activeClip" : i}; drawCrop()"></div>
-    <div class="mk"><button class="btn small" onclick="nudge('${k}', ${i}, -0.5)">−½s</button>
-      <button class="btn small" onclick="seek('${k}', ${i})">Go to</button>
-      <button class="btn small primary" onclick="markHere('${k}', ${i})">Set to here</button>
-      <button class="btn small" onclick="nudge('${k}', ${i}, 0.5)">+½s</button></div>`;
-}
-let activeClip = 0;
-function renderClips() {
-  $("#clips").innerHTML = T.clips.length ? T.clips.map((c, i) => `
-    <div class="clip ${i === activeClip ? "on" : ""}" id="clip_${i}">
-      <div class="row between"><b>Clip ${i + 1} · <span id="clen_${i}"></span></b>
-        <span class="row"><button class="btn small" onclick="playClip(${i})">▶ Play</button>
-          <button class="btn small danger" onclick="removeClip(${i})">Remove</button></span></div>
-      <div class="marks" style="margin-top:6px">${markRow("clip_in", "Start", i)}${markRow("clip_out", "End", i)}</div>
-      <div class="warn" id="cwarn_${i}"></div>
-      <label class="f" for="cx_${i}">Framing</label>
-      <input type="range" min="0" max="1" step="0.01" value="${c.crop_x}" id="cx_${i}"
-        oninput="T.clips[${i}].crop_x=+this.value; activeClip=${i}; drawCrop(); save()"
-        onpointerdown="activeClip=${i}; $('#vw').classList.add('showcrop'); drawCrop()">
-    </div>`).join("") : `<p class="muted">No vertical clips: queueing makes only the full version.</p>`;
-  refreshMarks();
-}
-function refreshMarks() {
-  for (const k of ["full_in", "full_out"]) $(`#t_${k}`).value = fmt(T[k]);
-  $("#flen").textContent = dur(T.full_out - T.full_in);
-  T.clips.forEach((c, i) => {
-    for (const k of ["clip_in", "clip_out"]) { const el = $(`#t_${k}_${i}`); el.value = fmt(c[k]); el.classList.remove("bad"); }
-    const cl = c.clip_out - c.clip_in;
-    $(`#clen_${i}`).textContent = dur(cl);
-    $(`#cwarn_${i}`).textContent = cl > 90 ? "Over 90 seconds — Facebook reels must be 90 s or less." :
-      cl < 3 ? "Clips need to be at least 3 seconds." : "";
-    $(`#clip_${i}`).classList.toggle("on", i === activeClip);
+  v.addEventListener("timeupdate", tickPlayhead);
+  v.addEventListener("seeked", tickPlayhead);
+  v.addEventListener("click", togglePlay);
+  v.addEventListener("pause", () => $("#playBtn").textContent = "▶");
+  v.addEventListener("play", () => {
+    $("#playBtn").textContent = "❚❚";
+    const loop = () => { if (!v.paused && v.isConnected) { tickPlayhead(); requestAnimationFrame(loop); } };
+    loop();
   });
+  renderVideos();
+}
+function tickPlayhead() {
+  const v = $("#v"); if (!v || !$("#scrub")) return;
+  $("#scrub").value = v.currentTime; $("#clock").textContent = fmt(v.currentTime);
+  if (stopAt !== null && v.currentTime >= stopAt) { v.pause(); stopAt = null; }
+}
+function togglePlay() { const v = $("#v"); stopAt = null; if (v.paused) v.play(); else v.pause(); }
+
+const timeRow = (k, label) => `<div class="trow">
+    <button class="btn small primary" onclick="markHere('${k}')"
+      title="Set the ${k} to the current position (key ${k === "start" ? "I" : "O"})">${label}</button>
+    <input class="time" id="t_${k}" inputmode="decimal" autocomplete="off" aria-label="${label} time"
+      title="Type a time, like 1:23.5" onchange="typeTime(this, '${k}')">
+    <button class="btn small" onclick="seekTo('${k}')" title="Move the video to the ${k}">Seek</button>
+    <span class="pair"><button class="btn small" onclick="nudge('${k}', -0.5)" aria-label="${label} ½ second earlier">−½</button
+      ><button class="btn small" onclick="nudge('${k}', 0.5)" aria-label="${label} ½ second later">+½</button></span></div>`;
+function renderVideos() {
+  $("#vids").innerHTML = T.videos.map((x, i) => i === sel ? `
+    <div class="vid on" id="vid_${i}">
+      <div class="row between"><b>${videoName(T.videos, i)}</b><span class="muted" id="vlen"></span></div>
+      <div class="seg" role="radiogroup" aria-label="Format">${Object.entries(FORMATS).map(([f, [label, , ratio]]) => `
+        <button class="${x.format === f ? "on" : ""}" role="radio" aria-checked="${x.format === f}"
+          onclick="setFormat('${f}')">${label} <span>${ratio}</span></button>`).join("")}</div>
+      ${timeRow("start", "Start")}${timeRow("end", "End")}
+      <div class="warn" id="vwarn"></div>
+      <label class="row owncap"><input type="checkbox" ${x.caption !== null ? "checked" : ""}
+        onchange="ownCaption(this.checked)"> Own caption for this video</label>
+      ${x.caption !== null ? `<textarea id="vcap" oninput="cur().caption=this.value; save()">${esc(x.caption)}</textarea>` : ""}
+      <div class="row between" style="margin-top:10px">
+        <button class="btn small" onclick="playVideo()">▶ Play this video</button>
+        <button class="btn small danger" onclick="removeVideo()">Remove</button></div>
+    </div>` : `
+    <button class="vid" id="vid_${i}" onclick="pickVideo(${i})"><b>${videoName(T.videos, i)}</b>
+      <span class="muted">${fmt(x.start)} – ${fmt(x.end)} · ${dur(x.end - x.start)}</span></button>`).join("")
+    || `<p class="muted">No videos yet. Add one to release this take.</p>`;
+  const x = cur();
+  $("#framing").innerHTML = x ? `<div class="row">
+      <label for="zoom" class="muted">Zoom</label>
+      <input type="range" id="zoom" min="1" max="3" step="0.05" value="${x.zoom}"
+        oninput="cur().zoom = +this.value; drawCrop(); save()">
+      <span class="clock" id="zoomv"></span>
+      <button class="btn small" onclick="centerCrop()">Center</button></div>
+    <div class="muted" id="res"></div>` : "";
+  refreshTimes();
+}
+function refreshTimes() {
+  const x = cur();
+  if (x) {
+    for (const k of ["start", "end"]) { const el = $(`#t_${k}`); el.value = fmt(x[k]); el.classList.remove("bad"); }
+    const len = x.end - x.start;
+    $("#vlen").textContent = dur(len);
+    $("#vwarn").textContent = len < 3 ? "Videos need to be at least 3 seconds." :
+      x.format === "reel" && len > 90 ? "Over 90 seconds — Facebook reels must be 90 s or less." : "";
+  }
   drawCrop();
 }
-function clamp() {
-  const max = (T.a_end - T.a_start);
-  const fix = (o, a, b) => {
-    for (const k of [a, b]) o[k] = Math.min(Math.max(0, +o[k].toFixed(2)), max);
-    if (o[b] <= o[a]) { o[b] = Math.min(max, o[a] + 1); o[a] = Math.min(o[a], o[b] - 0.5); }
-  };
-  fix(T, "full_in", "full_out");
-  T.clips.forEach(c => fix(c, "clip_in", "clip_out"));
+function clampVideo(x) {
+  const max = takeLen();
+  for (const k of ["start", "end"]) x[k] = Math.min(Math.max(0, +x[k].toFixed(2)), max);
+  if (x.end <= x.start) { x.end = Math.min(max, x.start + 1); x.start = Math.min(x.start, x.end - 0.5); }
 }
-function typeMark(input, k, i) {
+function setTime(k, t) { cur()[k] = t; clampVideo(cur()); refreshTimes(); save(); }
+function markHere(k) { setTime(k, $("#v").currentTime); }
+function nudge(k, d) { setTime(k, cur()[k] + d); seekTo(k); }
+function seekTo(k) { $("#v").currentTime = cur()[k]; }
+function typeTime(input, k) {
   const t = parseTime(input.value);
   if (t === null) { input.classList.add("bad"); toast("Type a time like 1:23.5 or 83.5"); return; }
-  setMark(k, i, t); clamp(); refreshMarks(); save(); seek(k, i);
+  setTime(k, t); seekTo(k);
 }
-function markHere(k, i) { setMark(k, i, $("#v").currentTime); clamp(); refreshMarks(); save(); }
-function nudge(k, i, d) { setMark(k, i, getMark(k, i) + d); clamp(); refreshMarks(); save(); seek(k, i); }
-function seek(k, i) { $("#v").currentTime = getMark(k, i); }
-let clipStop = null;
-function playClip(i) { const v = $("#v"); activeClip = i; refreshMarks(); v.currentTime = T.clips[i].clip_in;
-  clipStop = i; $("#vw").classList.add("showcrop"); v.play(); }
-function addClip() {
-  const max = T.a_end - T.a_start, start = Math.min($("#v").currentTime || T.full_in, Math.max(0, max - 1));
-  const last = T.clips[T.clips.length - 1];
-  T.clips.push({clip_in: start, clip_out: Math.min(max, start + (state.status.clip_seconds || 45)),
-                crop_x: last ? last.crop_x : T.crop_x});
-  activeClip = T.clips.length - 1; clamp(); renderClips(); save();
+function pickVideo(i) { sel = i; stopAt = null; renderVideos(); seekTo("start"); }
+function setFormat(f) { cur().format = f; renderVideos(); save(); }
+function ownCaption(on) {
+  cur().caption = on ? (T.caption || "") : null; renderVideos(); save();
+  if (on) $("#vcap").focus();
 }
-function removeClip(i) {
-  T.clips.splice(i, 1); activeClip = Math.max(0, Math.min(activeClip, T.clips.length - 1));
-  if (clipStop !== null) clipStop = null;
-  renderClips(); save(); toast(`Removed clip ${i + 1}`);
+function playVideo() { const v = $("#v"); v.currentTime = cur().start; v.play(); stopAt = cur().end; }
+function addVideo() {
+  const max = takeLen(), start = Math.min($("#v").currentTime || 0, Math.max(0, max - 1));
+  T.videos.push({format: "reel", start, end: Math.min(max, start + (state.status.clip_seconds || 45)),
+                 crop_x: 0.5, crop_y: 0.5, zoom: 1, caption: null});
+  sel = T.videos.length - 1; clampVideo(cur()); renderVideos(); save();
+  $(`#vid_${sel}`).scrollIntoView({block: "nearest"});
+}
+function removeVideo() {
+  const name = videoName(T.videos, sel);
+  T.videos.splice(sel, 1); sel = Math.max(0, Math.min(sel, T.videos.length - 1)); stopAt = null;
+  renderVideos(); save(); toast(`Removed ${name}`);
+}
+
+// the crop window as fractions of the frame: the biggest box of the video's shape, shrunk by zoom
+function cropGeom(x) {
+  const v = $("#v"), A = v.videoWidth / v.videoHeight, r = FORMATS[x.format][1];
+  let w = 1, h = 1;
+  if (A > r) w = r / A; else h = A / r;
+  w /= x.zoom; h /= x.zoom;
+  return {w, h, left: x.crop_x * (1 - w), top: x.crop_y * (1 - h)};
 }
 function drawCrop() {
-  const v = $("#v"), clip = T.clips[activeClip]; if (!v || !v.videoWidth) return;
-  const W = v.videoWidth, H = v.videoHeight;
-  if (!clip || W * 16 <= H * 9) { $("#crop").style.display = "none"; return; }
-  const w = (H * 9 / 16) / W;
-  const c = $("#crop"); c.style.display = ""; c.style.width = (w * 100) + "%";
-  c.style.left = (clip.crop_x * (1 - w) * 100) + "%";
+  const v = $("#v"), c = $("#crop"), x = cur();
+  if (!v || !c) return;
+  if (!x || !v.videoWidth) { c.style.display = "none"; return; }
+  const g = cropGeom(x);
+  c.style.display = g.w > 0.999 && g.h > 0.999 ? "none" : "block";
+  Object.assign(c.style, {left: `${g.left * 100}%`, top: `${g.top * 100}%`,
+                          width: `${g.w * 100}%`, height: `${g.h * 100}%`});
+  $("#zoomv").textContent = `${x.zoom.toFixed(2)}×`;
+  const yh = state.status.youtube_height || 1080;
+  const [ow, oh] = {youtube: [Math.round(yh * 16 / 9), yh], reel: [1080, 1920], instagram: [1080, 1350]}[x.format];
+  const res = $("#res");
+  if (T.src_w) {
+    const pw = Math.round(g.w * T.src_w), ph = Math.round(g.h * T.src_h), up = ow / pw;
+    res.textContent = `Output ${ow}×${oh} from ${pw}×${ph} camera pixels` +
+      (up > 1.02 ? ` — enlarged ${up.toFixed(1)}×${up > 1.5 ? ", may look soft" : ""}` : "");
+    res.className = up > 1.5 ? "warn" : "muted";
+  }
 }
-function save() {
+function centerCrop() { cur().crop_x = 0.5; cur().crop_y = 0.5; drawCrop(); save(); }
+function dragCrop(e) {
+  const x = cur(); if (!x) return;
+  e.preventDefault();
+  const box = $("#vw").getBoundingClientRect(), g = cropGeom(x);
+  const x0 = e.clientX, y0 = e.clientY, cx = x.crop_x, cy = x.crop_y;
+  const clamp01 = n => +Math.min(1, Math.max(0, n)).toFixed(3);
+  const move = ev => {
+    if (g.w < 0.999) x.crop_x = clamp01(cx + (ev.clientX - x0) / (box.width * (1 - g.w)));
+    if (g.h < 0.999) x.crop_y = clamp01(cy + (ev.clientY - y0) / (box.height * (1 - g.h)));
+    drawCrop();
+  };
+  const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); save(); };
+  addEventListener("pointermove", move); addEventListener("pointerup", up);
+}
+document.addEventListener("keydown", e => {
+  if (state.view !== "edit" || !T || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.matches("input:not([type=checkbox]):not([type=range]), textarea")) return;
+  const k = e.key.toLowerCase(), v = $("#v");
+  if (k === " ") { e.preventDefault(); togglePlay(); }
+  else if (k === "i" && cur()) markHere("start");
+  else if (k === "o" && cur()) markHere("end");
+  else if ((k === "arrowleft" || k === "arrowright") && !e.target.matches("input")) {
+    e.preventDefault(); v.currentTime = Math.max(0, v.currentTime + (k === "arrowleft" ? -0.5 : 0.5)); }
+});
+
+function save() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 500); }
+async function saveNow() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
-    const body = {song: T.song, caption: T.caption, full_in: T.full_in, full_out: T.full_out, clips: T.clips};
-    const r = await api(`/api/takes/${T.id}`, {method: "PATCH", json: body});
-    const i = takeCache.findIndex(t => t.id === r.id); if (i >= 0) takeCache[i] = r;
-  }, 500);
+  const r = await api(`/api/takes/${T.id}`, {method: "PATCH",
+    json: {song: T.song, caption: T.caption, videos: T.videos}});
+  const i = takeCache.findIndex(t => t.id === r.id); if (i >= 0) takeCache[i] = {...takeCache[i], ...r};
+  return r;
 }
 function kdInfo(t) {
   if (t.kdenlive === "pending") return "Making…";
@@ -476,8 +591,7 @@ function kdInfo(t) {
   return "";
 }
 async function makeKdenlive() {
-  clearTimeout(saveTimer);
-  await api(`/api/takes/${T.id}`, {method: "PATCH", json: {full_in: T.full_in, full_out: T.full_out}});
+  await saveNow();
   await api(`/api/takes/${T.id}/kdenlive`, {method: "POST"});
   $("#kdinfo").textContent = "Making…"; toast("Making the Kdenlive project");
   const tick = async () => {
@@ -494,10 +608,8 @@ async function toggleReject() {
   go("takes", state.session);
 }
 async function queueTake() {
-  clearTimeout(saveTimer);
-  if (!T.clips.length && !confirm("This take has no vertical clips. Queue only the full version?")) return;
-  await api(`/api/takes/${T.id}`, {method: "PATCH", json: {song: T.song, caption: T.caption,
-    full_in: T.full_in, full_out: T.full_out, clips: T.clips}});
+  if (!T.videos.length) { toast("Add a video first"); return; }
+  await saveNow();
   const p = await api(`/api/takes/${T.id}/queue`, {method: "POST"});
   toast(`Queued for ${niceSlot(p.slot)} — rendering now`);
   go("takes", state.session);
@@ -520,8 +632,8 @@ async function viewQueue() {
   const card = (p, i, arr) => `
     <div class="card">
       <div class="row between"><b>${esc(p.title)}</b>${chip(p)}</div>
-      <div class="muted">Take ${p.take_no ?? "?"} · full ${dur(p.full_out - p.full_in)} ·
-        ${p.clips.length ? `vertical ${p.clips.map(c => dur(c.clip_out - c.clip_in)).join(", ")}` : "no vertical clips"}</div>
+      <div class="muted">Take ${p.take_no ?? "?"} ·
+        ${p.videos.map((x, n) => `${videoName(p.videos, n)} ${dur(x.end - x.start)}`).join(" · ") || "no videos"}</div>
       ${p.status === "published" ? `<div class="muted">Posted ${esc((p.published_at || "").slice(0, 10))}:
           ${PLATFORMS.filter(([k]) => p[k]).map(([, n]) => n).join(", ") || "marked done"}</div>` : `
       <label class="f">Release</label>
@@ -530,13 +642,11 @@ async function viewQueue() {
         <button class="btn small" ${i === arr.length - 1 ? "disabled" : ""} onclick="swap(${p.id}, ${arr[i + 1]?.id})">↓</button></div>`}
       ${p.error ? `<div class="warn" style="margin-top:6px">${esc(p.error)}</div>` : ""}
       ${["ready", "published"].includes(p.status) ? `
-        <div class="row wrap" style="margin-top:10px">
-          <a class="btn small" href="/media/post/${p.id}/youtube?dl=1">⬇ Full version</a>
-          <button class="btn small" onclick="copyCap(${p.id})">Copy caption</button></div>
-        ${p.clips.map((c, n) => `<div class="row wrap" style="margin-top:6px">
-          <span class="muted">Vertical${p.clips.length > 1 ? ` ${n + 1}` : ""} · ${dur(c.clip_out - c.clip_in)}</span>
-          <a class="btn small" href="/media/post/${p.id}/vertical/${n + 1}?dl=1">⬇ Download</a>
-          <a class="btn small" href="/media/post/${p.id}/vertical/${n + 1}" target="_blank">▶ Watch</a></div>`).join("")}
+        ${p.videos.map((x, n) => `<div class="row wrap" style="margin-top:6px">
+          <span class="muted" style="min-width:118px">${videoName(p.videos, n)} · ${dur(x.end - x.start)}</span>
+          <a class="btn small" href="/media/post/${p.id}/${n + 1}?dl=1">⬇ Download</a>
+          <a class="btn small" href="/media/post/${p.id}/${n + 1}" target="_blank">▶ Watch</a>
+          <button class="btn small" onclick="copyCap(${p.id}, ${n})">Copy caption</button></div>`).join("")}
         <div class="row wrap" style="margin-top:8px; gap:14px">
           ${PLATFORMS.map(([k, n]) => `<label class="row"><input type="checkbox" ${p[k] ? "checked" : ""}
             onchange="tick(${p.id}, '${k}', this.checked)"> ${n}</label>`).join("")}</div>` : ""}
@@ -567,10 +677,11 @@ async function markPosted(id, on) { await api(`/api/posts/${id}/posted`, {method
 async function editPost(id, vals) { await api(`/api/posts/${id}`, {method: "PATCH", json: vals});
   if (vals.slot) { toast("Release time changed"); render(); } }
 async function swap(a, b) { await api(`/api/posts/${a}/swap/${b}`, {method: "POST"}); render(); }
-async function copyCap(id) {
-  const p = window._posts.find(p => p.id === id);
-  try { await navigator.clipboard.writeText(p.caption || ""); toast("Caption copied"); }
-  catch (e) { prompt("Copy the caption:", p.caption || ""); }
+async function copyCap(id, n) {     // video n's own caption, or the release's shared one
+  const p = window._posts.find(p => p.id === id), own = p.videos[n]?.caption;
+  const text = own ?? p.caption ?? "";
+  try { await navigator.clipboard.writeText(text); toast("Caption copied"); }
+  catch (e) { prompt("Copy the caption:", text); }
 }
 async function retry(id) { await api(`/api/posts/${id}/retry`, {method: "POST"}); toast("Retrying"); render(); }
 async function removePost(id) { if (!confirm("Remove this from the queue and delete its rendered files?")) return;

@@ -7,11 +7,11 @@ from flask import Flask, abort, jsonify, request, send_file
 
 import json
 
-from . import clips, db, recording, render, schedule, worker
+from . import db, recording, render, schedule, videos, worker
 
 STATIC = Path(__file__).parent / "static"
 
-TAKE_FIELDS = {"song", "caption", "full_in", "full_out", "crop_x", "status"}
+TAKE_FIELDS = {"song", "caption", "status"}
 POST_FIELDS = {"slot", "caption", "title", "youtube_done", "ig_done", "fb_done", "tiktok_done"}
 
 
@@ -30,7 +30,8 @@ def create_app(cfg):
                        schedule=f"{cfg['schedule']['weekday']} {cfg['schedule']['time']}",
                        inbox=str(cfg.inbox), waiting=worker.pending_inbox(cfg),
                        recording=recording.state(),
-                       clip_seconds=cfg["video"]["default_clip_seconds"])
+                       clip_seconds=cfg["video"]["default_clip_seconds"],
+                       youtube_height=cfg["video"]["youtube_height"])
 
     @app.get("/api/recording")
     def recording_status():
@@ -130,8 +131,12 @@ def create_app(cfg):
 
     @app.get("/api/sessions/<int:sid>/takes")
     def takes(sid):
-        return jsonify([clips.public(t) for t in
-                        db.rows("SELECT * FROM takes WHERE session_id=? ORDER BY idx", sid)])
+        # the camera's own frame size, so the page can tell how much a crop gets enlarged
+        frames = {v["audio_id"]: (v["width"], v["height"]) for v in db.rows(
+            "SELECT audio_id, width, height FROM videos WHERE session_id=? ORDER BY id DESC", sid)}
+        return jsonify([videos.public(t) | dict(zip(("src_w", "src_h"),
+                                                    frames.get(t["audio_id"], (None, None))))
+                        for t in db.rows("SELECT * FROM takes WHERE session_id=? ORDER BY idx", sid)])
 
     @app.patch("/api/takes/<int:tid>")
     def edit_take(tid):
@@ -140,13 +145,16 @@ def create_app(cfg):
             abort(404)
         body = request.json or {}
         vals = {k: v for k, v in body.items() if k in TAKE_FIELDS}
-        if "clips" in body:
+        if "videos" in body:
             try:
-                vals["clips"] = json.dumps(clips.clean(body["clips"], t["a_end"] - t["a_start"]))
+                cut = videos.clean(body["videos"], t["a_end"] - t["a_start"])
             except ValueError as e:
                 abort(400, str(e))
+            vals["videos"] = json.dumps(cut)
+            if cut:   # the span of all videos, used for the Kdenlive project
+                vals["full_in"], vals["full_out"] = videos.span(cut)
         db.update("takes", tid, **vals)
-        return jsonify(clips.public(db.row("SELECT * FROM takes WHERE id=?", tid)))
+        return jsonify(videos.public(db.row("SELECT * FROM takes WHERE id=?", tid)))
 
     @app.post("/api/takes/<int:tid>/queue")
     def queue(tid):
@@ -155,21 +163,21 @@ def create_app(cfg):
             abort(404)
         if (t["coverage"] or 0) < 0.01:
             abort(400, "No camera footage for this take.")
+        cut = videos.of(t)
+        if not cut:
+            abort(400, "Add a video to this take first.")
         slot = schedule.next_free_slot(cfg)
-        take_clips = clips.of(t)
-        first = take_clips[0] if take_clips else {}
+        start, end = videos.span(cut)
         pid = db.insert("posts", take_id=tid, title=t["song"], caption=t["caption"],
-                        full_in=t["full_in"], full_out=t["full_out"],
-                        clip_in=first.get("clip_in"), clip_out=first.get("clip_out"),
-                        crop_x=first.get("crop_x", t["crop_x"]), clips=json.dumps(take_clips),
+                        full_in=start, full_out=end, videos=json.dumps(cut),
                         slot=slot, status="rendering", created=db.now())
         db.update("takes", tid, status="keeper")
         worker.add("render", pid)
-        return jsonify(clips.public(db.row("SELECT * FROM posts WHERE id=?", pid)))
+        return jsonify(videos.public(db.row("SELECT * FROM posts WHERE id=?", pid)))
 
     @app.get("/api/posts")
     def posts():
-        return jsonify([clips.public(p) for p in db.rows(
+        return jsonify([videos.public(p) for p in db.rows(
             """SELECT p.*, t.song, t.take_no, t.session_id FROM posts p
                LEFT JOIN takes t ON t.id=p.take_id ORDER BY p.slot""")])
 
@@ -180,9 +188,10 @@ def create_app(cfg):
             vals["slot"] = vals["slot"][:16]
         db.update("posts", pid, **vals)
         p = db.row("SELECT * FROM posts WHERE id=?", pid)
-        if "caption" in vals and p["youtube_file"]:
-            Path(p["youtube_file"]).with_name("caption.txt").write_text(p["caption"] or "")
-        return jsonify(p)
+        folder = render.out_dir(p)
+        if "caption" in vals and folder:
+            (folder / "caption.txt").write_text(p["caption"] or "")
+        return jsonify(videos.public(p))
 
     @app.post("/api/posts/<int:pid>/swap/<int:other>")
     def swap(pid, other):
@@ -238,19 +247,13 @@ def create_app(cfg):
             abort(404)
         return send_file(t["proxy"], mimetype="video/mp4", conditional=True)
 
-    @app.get("/media/post/<int:pid>/<kind>")
-    @app.get("/media/post/<int:pid>/<kind>/<int:n>")
-    def post_file(pid, kind, n=1):
+    @app.get("/media/post/<int:pid>/<int:n>")
+    def post_file(pid, n):
         p = db.row("SELECT * FROM posts WHERE id=?", pid)
         if not p:
             abort(404)
-        if kind == "youtube":
-            f = p["youtube_file"]
-        elif kind == "vertical":
-            post_clips = clips.of(p)
-            f = post_clips[n - 1].get("file") if 1 <= n <= len(post_clips) else None
-        else:
-            f = None
+        cut = videos.of(p)
+        f = cut[n - 1].get("file") if 1 <= n <= len(cut) else None
         if not f or not os.path.exists(f):
             abort(404)
         return send_file(f, mimetype="video/mp4", conditional=True,
