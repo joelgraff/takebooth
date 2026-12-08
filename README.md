@@ -57,6 +57,13 @@ files from the page and Takebooth copies them from the camera/SD card into the s
 automatically. Then choose **Import and analyze**. Staging keeps the session out of the analyzer
 until the camera files are ready. Manual song markers replace spoken-title recognition.
 
+To add takes to a session you've already recorded (another evening, or after a break), tap
+**Record more takes** on its takes page, or pick it under **Record into** before starting.
+It's recorded the same way, chirp included, and **Add to the session and analyze** puts the
+new recording and its camera files in the session's folder (`takebooth-more-2/`, `-3/`, …).
+Only the new recording is analyzed: its takes come after the ones already there, which keep
+your edits. **Re-analyze session** starts over from all its recordings and loses edits.
+
 Audio capture uses the laptop's ALSA input. The default device is `default`; if needed, find a
 device with `arecord -l` and set it in `~/.config/takebooth/config.toml`:
 
@@ -135,10 +142,16 @@ Uploading is manual on purpose: YouTube and TikTok lock videos uploaded by perso
 
 ## If something's off
 
-- **A take is missing or two songs were merged:** the clap or slate wasn't picked up. Open the
-  take and set the start/end marks around the part you want. You can queue the same take
-  more than once with different marks.
-- **A false take:** tap **Skip this take**.
+- **Two takes were run together:** open the take, put the playhead where the second one
+  starts and tap **Split at the playhead**. Videos that start after that point go with the
+  new take.
+- **A take was missed:** the takes page lists stretches of 20 seconds or more that no take
+  covers under **Not in any take**. **Make a take** turns one into a take (its preview takes
+  a minute); trim it with its video's Start and End.
+- **A take starts or ends in the wrong place:** **Delete take** frees its stretch of the
+  recording, which then shows under **Not in any take** with the gaps around it, to make
+  again. Takes without a spoken slate are renumbered in recording order.
+- **A false take:** tap **Skip this take**, or **Delete take**.
 - **Sync looks wrong:** run the `ingest` command above and look at each camera file's sync
   confidence. A clap at the start of each camera file makes sync certain.
 - **Clap detection too sensitive or not sensitive enough:** adjust the thresholds in `[slate]`

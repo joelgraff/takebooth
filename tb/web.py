@@ -8,6 +8,7 @@ from flask import Flask, abort, jsonify, request, send_file
 import json
 
 from . import captions, db, recording, render, schedule, videos, worker
+from . import takes as take_ops
 
 STATIC = Path(__file__).parent / "static"
 
@@ -41,7 +42,13 @@ def create_app(cfg):
     def recording_start():
         try:
             body = request.json or {}
-            return jsonify(recording.start(cfg, body.get("name"), body.get("song")))
+            into = None
+            if body.get("session") is not None:
+                into = db.row("SELECT * FROM sessions WHERE id=? AND status!='hidden'",
+                              body["session"])
+                if not into:
+                    abort(404, "That session is gone.")
+            return jsonify(recording.start(cfg, body.get("name"), body.get("song"), into))
         except (OSError, RuntimeError, ValueError) as e:
             abort(400, str(e))
 
@@ -77,9 +84,13 @@ def create_app(cfg):
     @app.post("/api/recording/import")
     def recording_import():
         try:
-            return jsonify(recording.import_session(cfg))
+            result = recording.import_session(cfg)
         except (RuntimeError, OSError) as e:
             abort(400, str(e))
+        if result["session"]:
+            db.update("sessions", result["session"], message="Adding a recording")
+            worker.add("append", result["session"])
+        return jsonify(result)
 
     @app.post("/api/scan")
     def scan():
@@ -137,6 +148,45 @@ def create_app(cfg):
         return jsonify([videos.public(t) | dict(zip(("src_w", "src_h"),
                                                     frames.get(t["audio_id"], (None, None))))
                         for t in db.rows("SELECT * FROM takes WHERE session_id=? ORDER BY idx", sid)])
+
+    @app.get("/api/sessions/<int:sid>/gaps")
+    def gaps(sid):
+        return jsonify(take_ops.gaps(sid))
+
+    @app.post("/api/sessions/<int:sid>/takes")
+    def add_take(sid):
+        body = request.json or {}
+        try:
+            tid = take_ops.add(sid, body.get("audio_id"), body.get("start"), body.get("end"), cfg,
+                               body.get("song"))
+        except LookupError as e:
+            abort(404, str(e))
+        except ValueError as e:
+            abort(400, str(e))
+        worker.add("proxy", tid)
+        return jsonify(id=tid)
+
+    @app.post("/api/takes/<int:tid>/split")
+    def split_take(tid):
+        try:
+            new = take_ops.split(tid, (request.json or {}).get("at"))
+        except LookupError as e:
+            abort(404, str(e))
+        except ValueError as e:
+            abort(409 if "queue" in str(e) else 400, str(e))
+        worker.add("proxy", tid)
+        worker.add("proxy", new)
+        return jsonify(id=new)
+
+    @app.delete("/api/takes/<int:tid>")
+    def delete_take(tid):
+        try:
+            take_ops.remove(tid)
+        except LookupError as e:
+            abort(404, str(e))
+        except ValueError as e:
+            abort(409, str(e))
+        return jsonify(ok=True)
 
     @app.patch("/api/takes/<int:tid>")
     def edit_take(tid):

@@ -68,7 +68,7 @@
   .take:first-of-type { border-top: 0; }
   .take.rejected { opacity: .45; }
   label.f { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin: 12px 0 4px; }
-  input[type=text], input[type=datetime-local], input[type=file], textarea {
+  input[type=text], input[type=datetime-local], input[type=file], textarea, select {
     width: 100%; font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line);
     border-radius: 8px; padding: 8px 10px; }
   textarea { min-height: 84px; resize: vertical; }
@@ -205,6 +205,9 @@ async function poll() {
     else { el.className = ""; el.textContent = s.last_failed ? `Last job failed: ${s.last_failed.message}`.slice(0, 160) : ""; }
     const busy = !!j;
     if (lastBusy && !busy && state.view !== "edit") render();   // refresh when work finishes
+    else if (lastBusy && !busy && T && state.view === "edit" && state.take === T.id && !T.proxy) {
+      await saveNow(); takeCache = []; render();                 // its preview is ready now
+    }
     lastBusy = busy;
   } catch (e) {}
   setTimeout(poll, 3000);
@@ -216,7 +219,7 @@ async function viewSessions() {
   const recording = await api("/api/recording");
   state.status.recording = recording;
   const recordPanel = recording.recording ? `
-    <div class="row between"><b>Recording: ${esc(recording.name)}</b><span id="recordDuration" class="chip acc">${dur(recording.duration)}</span></div>
+    <div class="row between"><b>${recording.into ? `Recording more for ${esc(recording.into.name)}` : `Recording: ${esc(recording.name)}`}</b><span id="recordDuration" class="chip acc">${dur(recording.duration)}</span></div>
     <label class="f" for="songTitle">Song title</label>
     <div class="row"><input type="text" id="songTitle" value="${esc((recording.markers || []).at(-1)?.song || recording.song || "")}"></div>
     <div class="row" style="margin-top:8px">
@@ -225,22 +228,30 @@ async function viewSessions() {
     <div class="muted" style="margin-top:8px">Click Play sync chirp and wait for the laptop sound, then begin the first take. Start another take plays its own chirp before that take.</div>
     <div class="row" style="margin-top:10px"><button class="btn danger" onclick="stopRecording()">Stop recording</button></div>`
     : recording.stopped ? `
-    <b>Recording stopped: ${esc(recording.name)}</b>
+    <b>Recording stopped: ${esc(recording.into ? `more for ${recording.into.name}` : recording.name)}</b>
     <label class="f" for="cameraFiles">Camera video files</label>
     <input type="file" id="cameraFiles" accept=".mp4,.mov,.m4v,.mkv,video/*" multiple onchange="uploadCameraFiles(this)">
     ${(recording.camera_files || []).length ? `<div class="muted" style="margin-top:6px">Added: ${recording.camera_files.map(esc).join(", ")}</div>`
       : `<div class="muted" style="margin-top:6px">Select the 4K video directly from the camera or SD card. It will be copied here automatically.</div>`}
     <div class="row" style="margin-top:10px">
-      <button class="btn primary" onclick="importRecording()" ${(recording.camera_files || []).length ? "" : "disabled"}>Import and analyze</button>
+      <button class="btn primary" onclick="importRecording()" ${(recording.camera_files || []).length ? "" : "disabled"}>${recording.into ? "Add to the session and analyze" : "Import and analyze"}</button>
       <button class="btn danger" onclick="discardRecording()">Discard recording</button></div>
     ${recording.error ? `<p class="warn">${esc(recording.error)}</p>` : ""}`
     : `
+    <label class="f" for="intoSession">Record into</label>
+    <select id="intoSession" onchange="state.appendTo = +this.value || null">
+      <option value="">A new session</option>
+      ${list.filter(s => s.status === "ready").map(s => `<option value="${s.id}" ${state.appendTo === s.id ? "selected" : ""}>${esc(s.name)} (more takes)</option>`).join("")}
+    </select>
     <label class="f" for="songTitle">Song title</label>
     <div class="row"><input type="text" id="songTitle" placeholder="Song for this session">
       <button class="btn primary" onclick="startRecording()">Start recording</button></div>
-    <div class="muted" style="margin-top:8px">The song and first take are automatic. After starting, play the sync chirp; Takebooth trims the setup before it.</div>
+    <div class="muted" style="margin-top:8px">The song and first take are automatic. After starting, play the sync chirp; Takebooth trims the setup before it.
+      Recording into an earlier session adds its takes after the ones already there, which keep your edits.</div>
     ${recording.error ? `<p class="warn">${esc(recording.error)}</p>` : ""}`;
-  const chip = s => s.status === "ready" ? `<span class="chip ok">${esc(s.message)}</span>`
+  const chip = s => s.status === "ready" ? (s.message.includes("failed")
+      ? `<span class="chip bad" title="${esc(s.message)}">adding a recording failed</span>`
+      : `<span class="chip ok">${s.takes} takes</span>`)
     : s.status === "failed" ? `<span class="chip bad">failed</span>` : `<span class="chip acc">${esc(s.status)}</span>`;
   $("#main").innerHTML = `
     <div class="sessions-layout">
@@ -249,7 +260,7 @@ async function viewSessions() {
         ${list.length ? list.map(s => `
           <div class="card" onclick="${s.status === "ready" ? `go('takes', ${s.id})` : ""}">
             <div class="row between"><b>${esc(s.name)}</b>${chip(s)}</div>
-            <div class="muted">${s.status === "ready" ? `${s.takes} takes · ${s.keepers} queued`
+            <div class="muted">${s.status === "ready" ? (s.message.includes("failed") ? esc(s.message) : `${s.takes} takes · ${s.keepers} queued`)
               : esc(s.message || "Waiting to be analyzed")}</div>
             <div class="row" style="margin-top:8px">
               ${s.status === "failed" ? `<button class="btn small" onclick="event.stopPropagation(); reanalyze(${s.id})">Try again</button>` : ""}
@@ -262,13 +273,18 @@ async function viewSessions() {
         <div class="card recording" id="recordingPanel"><h3 style="margin:0 0 8px; font-size:17px">Record piano audio</h3>${recordPanel}</div>
       </section>
     </div>`;
+  if (state.appendTo && !recording.recording && !recording.stopped) {
+    $("#recordingPanel").scrollIntoView({block: "nearest"}); $("#songTitle").focus();
+  }
 }
 async function startRecording() {
   const song = $("#songTitle").value.trim();
   if (!song) { toast("Enter a song title first"); return; }
   const stamp = new Date().toISOString().slice(0, 10);
   const name = `${song.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 55) || "session"}-${stamp}`;
-  await api("/api/recording/start", {method: "POST", json: {name, song}});
+  const session = +($("#intoSession")?.value || 0) || null;
+  await api("/api/recording/start", {method: "POST", json: {name, song, session}});
+  state.appendTo = null;
   toast(`Recording ${song}`); render();
 }
 async function markSyncNote() {
@@ -305,9 +321,14 @@ async function discardRecording() {
 }
 async function importRecording() {
   const result = await api("/api/recording/import", {method: "POST"});
-  toast(`Imported ${result.name}; analysis will start shortly`); render();
+  toast(result.session ? "Added to the session; its new takes will appear after analysis"
+    : `Imported ${result.name}; analysis will start shortly`); render();
 }
-async function reanalyze(id) { await api(`/api/sessions/${id}/reanalyze`, {method: "POST"}); toast("Re-analyzing"); render(); }
+async function reanalyze(id, ask) {
+  if (ask && !confirm("Re-analyze starts over: every take in this session is made again from the recordings, " +
+                      "and your edits to them are lost.")) return;
+  await api(`/api/sessions/${id}/reanalyze`, {method: "POST"}); toast("Re-analyzing"); go("sessions");
+}
 async function deleteSession(id) {
   if (!confirm("Delete this session from Takebooth? Its original project files will remain on disk.")) return;
   await api(`/api/sessions/${id}`, {method: "DELETE"});
@@ -317,7 +338,9 @@ async function deleteSession(id) {
 // ---------------------------------------------------------------- takes
 let takeCache = [];
 async function viewTakes() {
-  takeCache = await api(`/api/sessions/${state.session}/takes`);
+  const [ts, gaps] = await Promise.all([api(`/api/sessions/${state.session}/takes`),
+                                        api(`/api/sessions/${state.session}/gaps`)]);
+  takeCache = ts;
   const songs = {};
   takeCache.forEach(t => (songs[t.song] = songs[t.song] || []).push(t));
   $("#main").innerHTML = `
@@ -328,10 +351,18 @@ async function viewTakes() {
           <div><b>Take ${t.take_no}</b> <span class="muted">· ${dur(t.full_out - t.full_in)}
             ${t.coverage < 0.98 ? (t.coverage < 0.01 ? " · no video" : " · partly no video") : ""}</span>
             ${t.slate ? `<div class="muted">“${esc(t.slate)}”</div>` : ""}</div>
-          ${t.kdenlive && t.kdenlive !== "pending" ? `<span class="chip">Kdenlive</span> ` : ""}${t.status === "keeper" ? `<span class="chip ok">queued</span>` : t.status === "rejected"
+          ${!t.proxy ? `<span class="chip">making preview</span> ` : ""}${t.kdenlive && t.kdenlive !== "pending" ? `<span class="chip">Kdenlive</span> ` : ""}${t.status === "keeper" ? `<span class="chip ok">queued</span>` : t.status === "rejected"
             ? `<span class="chip">skipped</span>` : `<span class="chip acc">review</span>`}
         </div>`).join("")}
       </div>`).join("") || `<div class="empty">No takes found in this session.</div>`}
+    ${gaps.length ? `<div class="card"><h2 style="margin:0 0 4px">Not in any take</h2>
+      <p class="muted" style="margin:0 0 4px">Stretches of the recording between takes. If one holds a take that was missed,
+        make it a take, then trim it with its video's Start and End. Split a take in its editor when two were run together.</p>
+      ${gaps.map(g => `<div class="take" style="cursor:default">
+        <div><b>${dur(g.start)}–${dur(g.end)}</b> <span class="muted">· ${dur(g.end - g.start)}${g.recording > 1 ? ` · added recording ${g.recording}` : ""}
+          ${g.coverage < 0.01 ? " · no video" : g.coverage < 0.98 ? " · partly no video" : ""}</span></div>
+        <button class="btn small" onclick="makeTake(${g.audio_id}, ${g.start}, ${g.end})">Make a take</button></div>`).join("")}
+      </div>` : ""}
     <div class="sec"><label class="f">Audio/video sync</label>
       <div class="row">
         <span class="muted">Audio later</span>
@@ -342,7 +373,17 @@ async function viewTakes() {
       <div class="muted" id="syncAdjustmentValue" style="margin-top:6px">No adjustment</div>
     </div>
     <div class="row" style="justify-content:center; margin-top:16px">
-      <button class="btn small" onclick="reanalyze(${state.session})">Re-analyze session</button></div>`;
+      <button class="btn small" onclick="recordMore()">Record more takes</button>
+      <button class="btn small" onclick="reanalyze(${state.session}, true)">Re-analyze session</button></div>`;
+}
+function recordMore() {
+  const r = state.status.recording || {};
+  if (r.recording || r.stopped) { toast("Finish the current recording first"); return; }
+  state.appendTo = state.session; go("sessions");
+}
+async function makeTake(audio_id, start, end) {
+  const {id} = await api(`/api/sessions/${state.session}/takes`, {method: "POST", json: {audio_id, start, end}});
+  toast("Take made; its preview is on the way"); takeCache = []; go("edit", id);
 }
 function updateSyncAdjustment(value) {
   const delta = Number(value);
@@ -399,6 +440,7 @@ async function viewEdit() {
         <button class="back" onclick="go('takes', ${state.session})">‹ All takes</button>
         ${noVideo ? `<div class="warn" style="margin:6px 0">The camera wasn't recording during this take, so it can't be released.</div>`
           : T.coverage < 0.98 ? `<div class="warn" style="margin:6px 0">The camera wasn't rolling for part of this take; those parts show black.</div>` : ""}
+        ${!T.proxy ? `<div class="warn" style="margin:6px 0">The preview is still being made; it appears here when it's ready.</div>` : ""}
         <label class="f" for="song" style="margin-top:4px">Song title · take ${T.take_no}</label>
         <input type="text" id="song" value="${esc(T.song)}" oninput="T.song=this.value; save()">
         <label class="f">Videos</label>
@@ -414,6 +456,11 @@ async function viewEdit() {
             <span class="muted" id="kdinfo">${kdInfo(T)}</span></div>
           <p class="muted" style="margin:6px 0 0">Saved in the session's <code>edit</code> folder: synced camera footage on V1
             and the untouched piano audio on A1, covering all your videos plus 2 seconds each side.</p></div>
+        <div class="sec"><label class="f">This take</label>
+          <div class="row wrap"><button class="btn small" onclick="splitTake()">Split at the playhead</button>
+            <button class="btn small danger" onclick="deleteTake()">Delete take</button></div>
+          <p class="muted" style="margin:6px 0 0">Splitting makes everything after the playhead a take of its own, taking along
+            the videos that start there. Deleting frees its stretch of the recording to make a take from again.</p></div>
         <div class="row between" style="margin-top:16px">
           <button class="btn ${T.status === "rejected" ? "" : "danger"}" onclick="toggleReject()">
             ${T.status === "rejected" ? "Un-skip" : "Skip this take"}</button>
@@ -606,6 +653,19 @@ async function makeKdenlive() {
     else if (state.view === "edit" && state.take === T.id) setTimeout(tick, 2000);
   };
   setTimeout(tick, 1500);
+}
+async function splitTake() {
+  const at = $("#v").currentTime;
+  if (!confirm(`Split take ${T.take_no} at ${dur(at)}? The rest becomes a new take.`)) return;
+  await saveNow();
+  await api(`/api/takes/${T.id}/split`, {method: "POST", json: {at}});
+  toast("Split in two; making their previews"); takeCache = []; go("takes", state.session);
+}
+async function deleteTake() {
+  if (!confirm(`Delete take ${T.take_no} of ${T.song}? Its stretch of the recording can be made a take again.`)) return;
+  clearTimeout(saveTimer); saveTimer = null;
+  await api(`/api/takes/${T.id}`, {method: "DELETE"});
+  toast("Take deleted"); takeCache = []; go("takes", state.session);
 }
 async function toggleReject() {
   T.status = T.status === "rejected" ? "new" : "rejected";

@@ -568,23 +568,91 @@ def single_take_start(F, videos, audio_duration):
     return start
 
 
-def ingest(session_id, cfg, progress=lambda m: None):
-    """Analyze a session folder and create its takes and proxies."""
+MORE_PREFIX = "takebooth-more-"   # a recording added to a session later, in its own folder
+
+
+def recordings(folder):
+    """The session's recordings as (folder, media files): the session folder itself, then
+    each recording added to it later, in the order they were added."""
+    folder = Path(folder)
+    files = sorted(p for p in folder.rglob("*") if p.is_file() and not p.name.startswith(".")
+                   and p.suffix.lower() in media.VIDEO_EXT | media.AUDIO_EXT)
+    more = sorted((d for d in folder.iterdir() if d.is_dir() and d.name.startswith(MORE_PREFIX)
+                   and d.name[len(MORE_PREFIX):].isdigit()),
+                  key=lambda d: int(d.name[len(MORE_PREFIX):]))
+    own = [p for p in files if not any(d in p.parents for d in more)]
+    return [(folder, own)] + [(d, [p for p in files if d in p.parents]) for d in more]
+
+
+def ingest(session_id, cfg, progress=lambda m: None, only_new=False):
+    """Analyze a session folder and create its takes and proxies. With only_new, analyze just
+    the recordings added since, after the takes already there (which are left as they are).
+    Returns how many takes the session has."""
     sess = db.row("SELECT * FROM sessions WHERE id=?", session_id)
-    folder = Path(sess["folder"])
-    files = sorted(p for p in folder.rglob("*") if p.is_file() and not p.name.startswith("."))
+    units = recordings(sess["folder"])
+    if only_new:
+        known = {r["path"] for r in db.rows(
+            "SELECT path FROM audios WHERE session_id=? UNION SELECT path FROM videos "
+            "WHERE session_id=?", session_id, session_id)}
+        units = [(d, fs) for d, fs in units[1:] if fs and not any(str(p) in known for p in fs)]
+        idx = (db.row("SELECT MAX(idx) AS n FROM takes WHERE session_id=?", session_id)["n"]
+               or 0)
+    else:
+        if not any(fs for _, fs in units):
+            raise RuntimeError("no video or audio files found")
+        for t in db.rows("SELECT proxy FROM takes WHERE session_id=?", session_id):
+            if t["proxy"] and os.path.exists(t["proxy"]):
+                os.unlink(t["proxy"])
+        db.execute("DELETE FROM takes WHERE session_id=?", session_id)
+        db.execute("DELETE FROM videos WHERE session_id=?", session_id)
+        db.execute("DELETE FROM audios WHERE session_id=?", session_id)
+        idx = 0
+    first = idx
+    counts = {}       # song -> takes so far, so a recording added later continues the numbering
+    for t in db.rows("SELECT song, MAX(take_no) AS n FROM takes WHERE session_id=? GROUP BY song",
+                     session_id):
+        counts[t["song"]] = t["n"] or 0
+    shared = {"model": None}
+    for folder, files in units:
+        if not files:
+            continue
+        try:
+            idx = _ingest_recording(session_id, cfg, folder, files, idx, counts, shared, progress)
+        except Exception:
+            if only_new:   # leave no half-analyzed recording behind, so it can be tried again
+                forget_recording(session_id, files)
+            raise
+
+    takes = db.rows("SELECT * FROM takes WHERE session_id=? AND idx>? ORDER BY idx",
+                    session_id, first)
+    for n, t in enumerate(takes, 1):
+        prefix = f"Making preview {n} of {len(takes)}"
+        progress(prefix)
+        make_proxy(t, cfg, lambda percent: progress(f"{prefix} · {percent}%"))
+    return db.row("SELECT COUNT(*) AS n FROM takes WHERE session_id=?", session_id)["n"]
+
+
+def forget_recording(session_id, files):
+    """Remove one recording's rows (audio, camera files, takes) from a session."""
+    paths = [str(p) for p in files]
+    marks = ",".join("?" * len(paths))
+    aids = [r["id"] for r in db.rows(
+        f"SELECT id FROM audios WHERE session_id=? AND path IN ({marks})", session_id, *paths)]
+    for aid in aids:
+        for t in db.rows("SELECT proxy FROM takes WHERE audio_id=?", aid):
+            if t["proxy"] and os.path.exists(t["proxy"]):
+                os.unlink(t["proxy"])
+        db.execute("DELETE FROM takes WHERE audio_id=?", aid)
+        db.execute("DELETE FROM videos WHERE audio_id=?", aid)
+    db.execute(f"DELETE FROM videos WHERE session_id=? AND path IN ({marks})", session_id, *paths)
+    db.execute(f"DELETE FROM audios WHERE session_id=? AND path IN ({marks})", session_id, *paths)
+
+
+def _ingest_recording(session_id, cfg, folder, files, idx, counts, shared, progress):
+    """Sync one recording's camera files and split it into takes, numbered after idx.
+    Returns the last take's idx."""
     vids = [p for p in files if p.suffix.lower() in media.VIDEO_EXT]
     auds = [p for p in files if p.suffix.lower() in media.AUDIO_EXT]
-    if not vids and not auds:
-        raise RuntimeError("no video or audio files found")
-
-    for t in db.rows("SELECT proxy FROM takes WHERE session_id=?", session_id):
-        if t["proxy"] and os.path.exists(t["proxy"]):
-            os.unlink(t["proxy"])
-    db.execute("DELETE FROM takes WHERE session_id=?", session_id)
-    db.execute("DELETE FROM videos WHERE session_id=?", session_id)
-    db.execute("DELETE FROM audios WHERE session_id=?", session_id)
-
     audios = []
     for p in auds:
         progress(f"Reading {p.name}")
@@ -653,9 +721,7 @@ def ingest(session_id, cfg, progress=lambda m: None):
                         width=info["width"], height=info["height"], fps=info["fps"])
         video_rows.append(vid)
 
-    model = None
     songs = cfg.songs()
-    idx = 0
     for a in audios:
         progress(f"Finding claps in {Path(a['path']).name}")
         claps = detect_claps(a["F"], cfg)
@@ -664,7 +730,6 @@ def ingest(session_id, cfg, progress=lambda m: None):
                   if m.get("kind", "take") == "take"] if recording_matches else []
         default_song = recording_data.get("song", "") if recording_matches else ""
         vids_a = db.rows("SELECT * FROM videos WHERE audio_id=?", a["id"])
-        counts = {}
         if manual:
             kept = []
             if default_song:
@@ -685,9 +750,10 @@ def ingest(session_id, cfg, progress=lambda m: None):
                              **(take_chirp_correction(vids_a, marker_time)
                                 if marker.get("method") == "chirp" else {})})
         else:
-            if claps and model is None:
+            if claps and shared["model"] is None:
                 progress("Loading speech recognition (first run downloads the model)")
-                model = whisper_model(cfg["slate"]["whisper_model"]) or False
+                shared["model"] = whisper_model(cfg["slate"]["whisper_model"]) or False
+            model = shared["model"]
             kept = []
             for c in claps:
                 text, speech = ("", None)
@@ -722,12 +788,7 @@ def ingest(session_id, cfg, progress=lambda m: None):
                       coverage=media.coverage(take_videos, t["a_start"], t["a_end"]),
                       sync_video_id=c.get("sync_video_id"), sync_delta=c.get("sync_delta"))
 
-    takes = db.rows("SELECT * FROM takes WHERE session_id=? ORDER BY idx", session_id)
-    for n, t in enumerate(takes, 1):
-        prefix = f"Making preview {n} of {len(takes)}"
-        progress(prefix)
-        make_proxy(t, cfg, lambda percent: progress(f"{prefix} · {percent}%"))
-    return len(takes)
+    return idx
 
 
 def make_proxy(take, cfg, progress=None):

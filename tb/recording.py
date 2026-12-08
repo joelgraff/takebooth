@@ -88,12 +88,17 @@ def state():
                 "name": session["name"], "folder": str(session["folder"]),
                 "duration": max(0, time.monotonic() - session["started_at"]) if alive else session["duration"],
                 "song": session.get("song", ""), "markers": session["markers"],
-                "camera_files": camera_files, "error": session["error"]}
+                "camera_files": camera_files, "error": session["error"],
+                "into": session.get("into")}
 
 
-def start(cfg, name, song=""):
+def start(cfg, name, song="", into=None):
+    """Start capturing audio. into: a session row to add this recording to, instead of
+    making a new session."""
     global _current
     song = str(song or "").strip()[:200]
+    if into:
+        name = f"{into['name']}-more"
     name = re.sub(r"[^A-Za-z0-9._ -]+", "", str(name or "")).strip(" .-_")[:80]
     if not name:
         raise ValueError("Enter a song or session name.")
@@ -132,7 +137,9 @@ def start(cfg, name, song=""):
         _current = {"name": name, "folder": folder, "part": part,
                     "audio": folder / "takebooth-audio.wav", "process": proc,
                     "started_at": started_at, "duration": 0.0, "song": song,
-                    "markers": [], "stopped": False, "error": ""}
+                    "markers": [], "stopped": False, "error": "",
+                    "into": {"id": into["id"], "name": into["name"], "folder": into["folder"]}
+                    if into else None}
         _write_metadata(_current)
         return state()
 
@@ -228,11 +235,22 @@ def import_session(cfg):
         session = _current
         if not any(p.suffix.lower() in media.VIDEO_EXT for p in session["folder"].iterdir()):
             raise RuntimeError("Add at least one camera video before importing.")
-        dest = cfg.inbox / session["name"]
-        n = 2
-        while dest.exists():
-            dest = cfg.inbox / f"{session['name']}-{n}"
-            n += 1
+        into = session.get("into")
+        if into:
+            # into the session's own folder, as the next recording added to it
+            target = Path(into["folder"])
+            if not target.is_dir():
+                raise RuntimeError(f"The folder of session {into['name']} is gone: {target}")
+            n = 2
+            while (target / f"takebooth-more-{n}").exists():
+                n += 1
+            dest = target / f"takebooth-more-{n}"
+        else:
+            dest = cfg.inbox / session["name"]
+            n = 2
+            while dest.exists():
+                dest = cfg.inbox / f"{session['name']}-{n}"
+                n += 1
         os.replace(session["folder"], dest)
         _current = None
-        return {"folder": str(dest), "name": dest.name}
+        return {"folder": str(dest), "name": dest.name, "session": into["id"] if into else None}
