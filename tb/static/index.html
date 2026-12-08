@@ -67,21 +67,62 @@
           border-top: 1px solid var(--line); }
   .take:first-of-type { border-top: 0; }
   .take.rejected { opacity: .45; }
-  .vwrap { position: relative; overflow: hidden; border-radius: 10px; background: #000; }
-  .vwrap video { display: block; width: 100%; height: auto; max-height: 60vh; }
-  .crop { position: absolute; top: 0; bottom: 0; border: 2px solid rgba(255,255,255,.85);
-          box-shadow: 0 0 0 9999px rgba(0,0,0,.42); pointer-events: none; display: none; }
-  .vwrap.showcrop .crop { display: block; }
   label.f { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin: 12px 0 4px; }
-  input[type=text], input[type=datetime-local], input[type=file], textarea {
+  input[type=text], input[type=datetime-local], input[type=file], textarea, select {
     width: 100%; font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line);
     border-radius: 8px; padding: 8px 10px; }
   textarea { min-height: 84px; resize: vertical; }
   input[type=file] { font-size: 14px; }
   input[type=range] { width: 100%; accent-color: var(--accent); }
-  .marks { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; }
-  .marks .t { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 62px; }
-  .mk { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+  input.time { width: 82px; font: inherit; font-variant-numeric: tabular-nums; color: var(--ink);
+               background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 5px 7px; }
+  input.time.bad { border-color: var(--warn); }
+  main:has(.editor) { max-width: 1320px; }
+  .editor { --stage-h: calc(100vh - var(--head, 104px) - 200px); display: grid; gap: 22px; align-items: start;
+            grid-template-columns: minmax(330px, 410px) minmax(0, 1fr); }
+  .ed-list { grid-column: 1; grid-row: 1; position: sticky; top: calc(var(--head, 104px) + 8px);
+             max-height: calc(100vh - var(--head, 104px) - 16px); overflow-y: auto; padding: 2px 8px 24px 2px; }
+  .ed-stage { grid-column: 2; grid-row: 1; position: sticky; top: calc(var(--head, 104px) + 8px); }
+  @media (max-width: 860px) {
+    body.editing header { position: static; }        /* the header scrolls away; the video stays */
+    main:has(.editor) { padding-top: 0; }
+    .editor { grid-template-columns: minmax(0, 1fr); gap: 8px; --stage-h: 34vh; }
+    .ed-stage { grid-column: 1; grid-row: 1; top: 0; z-index: 4; background: var(--bg);
+                padding: 8px 0 4px; border-bottom: 1px solid var(--line); }
+    .transport { margin-top: 4px; }
+    .ed-list { grid-row: 2; position: static; max-height: none; overflow: visible; }
+    .hint { display: none; }
+  }
+  .vwrap { position: relative; overflow: hidden; border-radius: 10px; background: #000; margin: 0 auto;
+           touch-action: none; }
+  .vwrap video { display: block; width: 100%; height: 100%; }
+  .crop { position: absolute; border: 2px solid rgba(255,255,255,.9); box-shadow: 0 0 0 9999px rgba(0,0,0,.45);
+          cursor: move; display: none; touch-action: none; }
+  .transport { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+  .transport input[type=range], .framing input[type=range] { flex: 1; }
+  .framing { margin: 6px 0 2px; }
+  .framing #res { font-size: 13px; margin-top: 2px; }
+  .clock { font-variant-numeric: tabular-nums; font-size: 14px; min-width: 52px; text-align: right; }
+  .hint { margin: 10px 0 0; font-size: 13px; }
+  .vid { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; font: inherit;
+         color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+         padding: 8px 10px; margin-bottom: 8px; cursor: pointer; }
+  button.vid:hover { border-color: var(--accent); }
+  .vid.on { border: 2px solid var(--accent); padding: 9px 11px; cursor: default; }
+  .seg { display: flex; margin: 8px 0 4px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { flex: 1; font: inherit; font-size: 13px; padding: 6px 4px; border: 0; background: var(--card);
+                color: var(--ink); cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button span { color: var(--muted); font-size: 12px; }
+  .seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .seg button.on span { color: inherit; }
+  .trow { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+  .trow .btn.primary { min-width: 56px; }
+  .pair { display: inline-flex; }
+  .pair .btn:first-child { border-radius: 9px 0 0 9px; }
+  .pair .btn:last-child { border-radius: 0 9px 9px 0; border-left: 0; }
+  .newvid { width: 100%; border-style: dashed !important; margin-bottom: 4px; }
+  .owncap { margin-top: 10px; font-size: 14px; gap: 6px; }
   .sec { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 4px; }
   .warn { color: var(--warn); font-size: 13px; }
   .back { background: none; border: 0; color: var(--accent); font: inherit; padding: 0; margin-bottom: 8px; }
@@ -107,8 +148,16 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmt = t => { t = Math.max(0, t || 0); const m = Math.floor(t / 60), s = t - m * 60;
                    return `${m}:${s.toFixed(1).padStart(4, "0")}`; };
+// "1:23.4", "83.4" or "1:02:03.5" -> seconds; null if it isn't a time
+const parseTime = s => {
+  const parts = String(s).trim().split(":");
+  if (parts.length > 3 || parts.some(p => !/^\d+(\.\d*)?$|^\.\d+$/.test(p))) return null;
+  return parts.reduce((t, p) => t * 60 + Number(p), 0);
+};
 const dur = t => { t = Math.round(t); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
 let state = { view: "sessions", session: null, take: null, status: {} };
+const setHead = () => document.documentElement.style.setProperty("--head", `${$("header").offsetHeight}px`);
+addEventListener("resize", setHead); setHead();
 
 async function api(path, opts = {}) {
   if (opts.json) { opts.body = JSON.stringify(opts.json); opts.headers = {"Content-Type": "application/json"}; }
@@ -126,6 +175,7 @@ function go(view, arg) {
   $("#tabQ").classList.toggle("on", view === "queue");
   if (view === "takes") state.session = arg;
   if (view === "edit") state.take = arg;
+  document.body.classList.toggle("editing", view === "edit");
   render(); window.scrollTo(0, 0);
 }
 function render() {
@@ -155,6 +205,9 @@ async function poll() {
     else { el.className = ""; el.textContent = s.last_failed ? `Last job failed: ${s.last_failed.message}`.slice(0, 160) : ""; }
     const busy = !!j;
     if (lastBusy && !busy && state.view !== "edit") render();   // refresh when work finishes
+    else if (lastBusy && !busy && T && state.view === "edit" && state.take === T.id && !T.proxy) {
+      await saveNow(); takeCache = []; render();                 // its preview is ready now
+    }
     lastBusy = busy;
   } catch (e) {}
   setTimeout(poll, 3000);
@@ -166,7 +219,7 @@ async function viewSessions() {
   const recording = await api("/api/recording");
   state.status.recording = recording;
   const recordPanel = recording.recording ? `
-    <div class="row between"><b>Recording: ${esc(recording.name)}</b><span id="recordDuration" class="chip acc">${dur(recording.duration)}</span></div>
+    <div class="row between"><b>${recording.into ? `Recording more for ${esc(recording.into.name)}` : `Recording: ${esc(recording.name)}`}</b><span id="recordDuration" class="chip acc">${dur(recording.duration)}</span></div>
     <label class="f" for="songTitle">Song title</label>
     <div class="row"><input type="text" id="songTitle" value="${esc((recording.markers || []).at(-1)?.song || recording.song || "")}"></div>
     <div class="row" style="margin-top:8px">
@@ -175,22 +228,30 @@ async function viewSessions() {
     <div class="muted" style="margin-top:8px">Click Play sync chirp and wait for the laptop sound, then begin the first take. Start another take plays its own chirp before that take.</div>
     <div class="row" style="margin-top:10px"><button class="btn danger" onclick="stopRecording()">Stop recording</button></div>`
     : recording.stopped ? `
-    <b>Recording stopped: ${esc(recording.name)}</b>
+    <b>Recording stopped: ${esc(recording.into ? `more for ${recording.into.name}` : recording.name)}</b>
     <label class="f" for="cameraFiles">Camera video files</label>
     <input type="file" id="cameraFiles" accept=".mp4,.mov,.m4v,.mkv,video/*" multiple onchange="uploadCameraFiles(this)">
     ${(recording.camera_files || []).length ? `<div class="muted" style="margin-top:6px">Added: ${recording.camera_files.map(esc).join(", ")}</div>`
       : `<div class="muted" style="margin-top:6px">Select the 4K video directly from the camera or SD card. It will be copied here automatically.</div>`}
     <div class="row" style="margin-top:10px">
-      <button class="btn primary" onclick="importRecording()" ${(recording.camera_files || []).length ? "" : "disabled"}>Import and analyze</button>
+      <button class="btn primary" onclick="importRecording()" ${(recording.camera_files || []).length ? "" : "disabled"}>${recording.into ? "Add to the session and analyze" : "Import and analyze"}</button>
       <button class="btn danger" onclick="discardRecording()">Discard recording</button></div>
     ${recording.error ? `<p class="warn">${esc(recording.error)}</p>` : ""}`
     : `
+    <label class="f" for="intoSession">Record into</label>
+    <select id="intoSession" onchange="state.appendTo = +this.value || null">
+      <option value="">A new session</option>
+      ${list.filter(s => s.status === "ready").map(s => `<option value="${s.id}" ${state.appendTo === s.id ? "selected" : ""}>${esc(s.name)} (more takes)</option>`).join("")}
+    </select>
     <label class="f" for="songTitle">Song title</label>
     <div class="row"><input type="text" id="songTitle" placeholder="Song for this session">
       <button class="btn primary" onclick="startRecording()">Start recording</button></div>
-    <div class="muted" style="margin-top:8px">The song and first take are automatic. After starting, play the sync chirp; Takebooth trims the setup before it.</div>
+    <div class="muted" style="margin-top:8px">The song and first take are automatic. After starting, play the sync chirp; Takebooth trims the setup before it.
+      Recording into an earlier session adds its takes after the ones already there, which keep your edits.</div>
     ${recording.error ? `<p class="warn">${esc(recording.error)}</p>` : ""}`;
-  const chip = s => s.status === "ready" ? `<span class="chip ok">${esc(s.message)}</span>`
+  const chip = s => s.status === "ready" ? (s.message.includes("failed")
+      ? `<span class="chip bad" title="${esc(s.message)}">adding a recording failed</span>`
+      : `<span class="chip ok">${s.takes} takes</span>`)
     : s.status === "failed" ? `<span class="chip bad">failed</span>` : `<span class="chip acc">${esc(s.status)}</span>`;
   $("#main").innerHTML = `
     <div class="sessions-layout">
@@ -199,7 +260,7 @@ async function viewSessions() {
         ${list.length ? list.map(s => `
           <div class="card" onclick="${s.status === "ready" ? `go('takes', ${s.id})` : ""}">
             <div class="row between"><b>${esc(s.name)}</b>${chip(s)}</div>
-            <div class="muted">${s.status === "ready" ? `${s.takes} takes · ${s.keepers} queued`
+            <div class="muted">${s.status === "ready" ? (s.message.includes("failed") ? esc(s.message) : `${s.takes} takes · ${s.keepers} queued`)
               : esc(s.message || "Waiting to be analyzed")}</div>
             <div class="row" style="margin-top:8px">
               ${s.status === "failed" ? `<button class="btn small" onclick="event.stopPropagation(); reanalyze(${s.id})">Try again</button>` : ""}
@@ -212,13 +273,18 @@ async function viewSessions() {
         <div class="card recording" id="recordingPanel"><h3 style="margin:0 0 8px; font-size:17px">Record piano audio</h3>${recordPanel}</div>
       </section>
     </div>`;
+  if (state.appendTo && !recording.recording && !recording.stopped) {
+    $("#recordingPanel").scrollIntoView({block: "nearest"}); $("#songTitle").focus();
+  }
 }
 async function startRecording() {
   const song = $("#songTitle").value.trim();
   if (!song) { toast("Enter a song title first"); return; }
   const stamp = new Date().toISOString().slice(0, 10);
   const name = `${song.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 55) || "session"}-${stamp}`;
-  await api("/api/recording/start", {method: "POST", json: {name, song}});
+  const session = +($("#intoSession")?.value || 0) || null;
+  await api("/api/recording/start", {method: "POST", json: {name, song, session}});
+  state.appendTo = null;
   toast(`Recording ${song}`); render();
 }
 async function markSyncNote() {
@@ -255,9 +321,14 @@ async function discardRecording() {
 }
 async function importRecording() {
   const result = await api("/api/recording/import", {method: "POST"});
-  toast(`Imported ${result.name}; analysis will start shortly`); render();
+  toast(result.session ? "Added to the session; its new takes will appear after analysis"
+    : `Imported ${result.name}; analysis will start shortly`); render();
 }
-async function reanalyze(id) { await api(`/api/sessions/${id}/reanalyze`, {method: "POST"}); toast("Re-analyzing"); render(); }
+async function reanalyze(id, ask) {
+  if (ask && !confirm("Re-analyze starts over: every take in this session is made again from the recordings, " +
+                      "and your edits to them are lost.")) return;
+  await api(`/api/sessions/${id}/reanalyze`, {method: "POST"}); toast("Re-analyzing"); go("sessions");
+}
 async function deleteSession(id) {
   if (!confirm("Delete this session from Takebooth? Its original project files will remain on disk.")) return;
   await api(`/api/sessions/${id}`, {method: "DELETE"});
@@ -267,7 +338,9 @@ async function deleteSession(id) {
 // ---------------------------------------------------------------- takes
 let takeCache = [];
 async function viewTakes() {
-  takeCache = await api(`/api/sessions/${state.session}/takes`);
+  const [ts, gaps] = await Promise.all([api(`/api/sessions/${state.session}/takes`),
+                                        api(`/api/sessions/${state.session}/gaps`)]);
+  takeCache = ts;
   const songs = {};
   takeCache.forEach(t => (songs[t.song] = songs[t.song] || []).push(t));
   $("#main").innerHTML = `
@@ -278,10 +351,18 @@ async function viewTakes() {
           <div><b>Take ${t.take_no}</b> <span class="muted">· ${dur(t.full_out - t.full_in)}
             ${t.coverage < 0.98 ? (t.coverage < 0.01 ? " · no video" : " · partly no video") : ""}</span>
             ${t.slate ? `<div class="muted">“${esc(t.slate)}”</div>` : ""}</div>
-          ${t.kdenlive && t.kdenlive !== "pending" ? `<span class="chip">Kdenlive</span> ` : ""}${t.status === "keeper" ? `<span class="chip ok">queued</span>` : t.status === "rejected"
+          ${!t.proxy ? `<span class="chip">making preview</span> ` : ""}${t.kdenlive && t.kdenlive !== "pending" ? `<span class="chip">Kdenlive</span> ` : ""}${t.status === "keeper" ? `<span class="chip ok">queued</span>` : t.status === "rejected"
             ? `<span class="chip">skipped</span>` : `<span class="chip acc">review</span>`}
         </div>`).join("")}
       </div>`).join("") || `<div class="empty">No takes found in this session.</div>`}
+    ${gaps.length ? `<div class="card"><h2 style="margin:0 0 4px">Not in any take</h2>
+      <p class="muted" style="margin:0 0 4px">Stretches of the recording between takes. If one holds a take that was missed,
+        make it a take, then trim it with its video's Start and End. Split a take in its editor when two were run together.</p>
+      ${gaps.map(g => `<div class="take" style="cursor:default">
+        <div><b>${dur(g.start)}–${dur(g.end)}</b> <span class="muted">· ${dur(g.end - g.start)}${g.recording > 1 ? ` · added recording ${g.recording}` : ""}
+          ${g.coverage < 0.01 ? " · no video" : g.coverage < 0.98 ? " · partly no video" : ""}</span></div>
+        <button class="btn small" onclick="makeTake(${g.audio_id}, ${g.start}, ${g.end})">Make a take</button></div>`).join("")}
+      </div>` : ""}
     <div class="sec"><label class="f">Audio/video sync</label>
       <div class="row">
         <span class="muted">Audio later</span>
@@ -292,7 +373,17 @@ async function viewTakes() {
       <div class="muted" id="syncAdjustmentValue" style="margin-top:6px">No adjustment</div>
     </div>
     <div class="row" style="justify-content:center; margin-top:16px">
-      <button class="btn small" onclick="reanalyze(${state.session})">Re-analyze session</button></div>`;
+      <button class="btn small" onclick="recordMore()">Record more takes</button>
+      <button class="btn small" onclick="reanalyze(${state.session}, true)">Re-analyze session</button></div>`;
+}
+function recordMore() {
+  const r = state.status.recording || {};
+  if (r.recording || r.stopped) { toast("Finish the current recording first"); return; }
+  state.appendTo = state.session; go("sessions");
+}
+async function makeTake(audio_id, start, end) {
+  const {id} = await api(`/api/sessions/${state.session}/takes`, {method: "POST", json: {audio_id, start, end}});
+  toast("Take made; its preview is on the way"); takeCache = []; go("edit", id);
 }
 function updateSyncAdjustment(value) {
   const delta = Number(value);
@@ -314,102 +405,237 @@ async function applySessionSync(slider) {
 }
 
 // ---------------------------------------------------------------- editor
-let T = null, saveTimer = null;
+// A take is the master recording; each of its videos is a cut with its own format, start and
+// end, and crop window. The list on the left edits the selected video; the preview on the
+// right stays in view and shows that video's crop window, which can be dragged.
+const FORMATS = {youtube: ["YouTube", 16 / 9, "16:9"], reel: ["Reel", 9 / 16, "9:16"],
+                 instagram: ["Instagram", 4 / 5, "4:5"]};
+function videoName(list, i) {     // "YouTube", or "Reel 2" when there's more than one Reel
+  const same = list.map((x, j) => x.format === list[i].format ? j : -1).filter(j => j >= 0);
+  return FORMATS[list[i].format][0] + (same.length > 1 ? ` ${same.indexOf(i) + 1}` : "");
+}
+let T = null, saveTimer = null, sel = 0, stopAt = null;
+const cur = () => T.videos[sel];
+const takeLen = () => T.a_end - T.a_start;
+
 async function viewEdit() {
   if (!takeCache.find(t => t.id === state.take)) takeCache = await api(`/api/sessions/${state.session}/takes`);
-  T = {...takeCache.find(t => t.id === state.take)};
-  const clipLen = () => T.clip_out - T.clip_in;
+  T = structuredClone(takeCache.find(t => t.id === state.take));
+  sel = 0; stopAt = null;
+  const noVideo = T.coverage < 0.01;
   $("#main").innerHTML = `
-    <button class="back" onclick="go('takes', ${state.session})">‹ All takes</button>
-    <div class="row between"><h2 style="margin:0">${esc(T.song)} · take ${T.take_no}</h2>
-      ${T.status === "keeper" ? `<span class="chip ok">queued</span>` : ""}</div>
-    ${T.coverage < 0.98 ? `<div class="warn" style="margin:6px 0">${T.coverage < 0.01
-      ? "The camera wasn't recording during this take, so it can't be released."
-      : "The camera wasn't rolling for part of this take; those parts show black."}</div>` : ""}
-    <div class="vwrap" id="vw" style="margin-top:8px">
-      <video id="v" src="/media/proxy/${T.id}?v=${Date.now()}" playsinline controls preload="metadata"></video>
-      <div class="crop" id="crop"></div></div>
-
-    <div class="sec"><label class="f">Song title</label>
-      <input type="text" id="song" value="${esc(T.song)}" oninput="T.song=this.value; save()"></div>
-
-    <div class="sec"><label class="f">Full version (YouTube) · <span id="flen"></span></label>
-      <div class="marks">${markRow("full_in", "Start")}${markRow("full_out", "End")}</div></div>
-
-    <div class="sec"><label class="f">Short clip (Reels, Shorts, TikTok) · <span id="clen"></span></label>
-      <div class="marks">${markRow("clip_in", "Start")}${markRow("clip_out", "End")}</div>
-      <div id="cwarn" class="warn"></div>
-      <div class="row" style="margin-top:8px"><button class="btn small" onclick="playClip()">▶ Play clip</button></div>
-      <label class="f">Vertical framing</label>
-      <input type="range" min="0" max="1" step="0.01" value="${T.crop_x}" id="cx"
-        oninput="T.crop_x=+this.value; drawCrop(); save()"
-        onpointerdown="$('#vw').classList.add('showcrop')"></div>
-
-    <div class="sec"><label class="f">Caption</label>
-      <textarea id="cap" oninput="T.caption=this.value; save()">${esc(T.caption)}</textarea></div>
-
-    <div class="sec"><label class="f">Edit it yourself</label>
-      <div class="row wrap"><button class="btn small" onclick="makeKdenlive()" ${T.coverage < 0.01 ? "disabled" : ""}>
-        ${T.kdenlive && T.kdenlive !== "pending" ? "Remake Kdenlive project" : "Make Kdenlive project"}</button>
-        <span class="muted" id="kdinfo">${kdInfo(T)}</span></div>
-      <p class="muted" style="margin:6px 0 0">Saved in the session's <code>edit</code> folder: synced camera footage on V1
-        and the untouched piano audio on A1, trimmed to your start/end marks plus 2 seconds each side.</p></div>
-
-    <div class="row between" style="margin-top:16px">
-      <button class="btn ${T.status === "rejected" ? "" : "danger"}" onclick="toggleReject()">
-        ${T.status === "rejected" ? "Un-skip" : "Skip this take"}</button>
-      <button class="btn primary" onclick="queueTake()" ${T.coverage < 0.01 ? "disabled" : ""}>Queue for release</button>
-    </div>
-    <p class="muted">Queueing renders both versions with these settings and gives the clip the next open weekly slot.
-      You can queue a take more than once (for example, two different clips).</p>`;
+    <div class="editor">
+      <div class="ed-stage">
+        <div class="vwrap" id="vw">
+          <video id="v" src="/media/proxy/${T.id}?v=${Date.now()}" playsinline preload="metadata"></video>
+          <div class="crop" id="crop" onpointerdown="dragCrop(event)" title="Drag to move the crop window"></div></div>
+        <div class="transport">
+          <button class="btn small" id="playBtn" onclick="togglePlay()" aria-label="Play or pause">▶</button>
+          <input type="range" id="scrub" min="0" max="${takeLen().toFixed(2)}" step="0.01" value="0"
+            oninput="$('#v').currentTime = +this.value" aria-label="Position in the take">
+          <span class="clock" id="clock">0:00.0</span></div>
+        <p class="muted hint">Keys: Space play/pause · I set start · O set end · ← → move ½ second</p>
+      </div>
+      <div class="ed-list">
+        <button class="back" onclick="go('takes', ${state.session})">‹ All takes</button>
+        ${noVideo ? `<div class="warn" style="margin:6px 0">The camera wasn't recording during this take, so it can't be released.</div>`
+          : T.coverage < 0.98 ? `<div class="warn" style="margin:6px 0">The camera wasn't rolling for part of this take; those parts show black.</div>` : ""}
+        ${!T.proxy ? `<div class="warn" style="margin:6px 0">The preview is still being made; it appears here when it's ready.</div>` : ""}
+        <label class="f" for="song" style="margin-top:4px">Song title · take ${T.take_no}</label>
+        <input type="text" id="song" value="${esc(T.song)}" oninput="T.song=this.value; save()">
+        <label class="f">Videos</label>
+        <div id="vids"></div>
+        <button class="btn small newvid" onclick="addVideo()">+ New video</button>
+        <label class="f" for="cap">Caption, shared by all videos</label>
+        <textarea id="cap" oninput="T.caption=this.value; save()">${esc(T.caption)}</textarea>
+        <p class="muted" style="margin:4px 0 0">Each platform's tags are added when you copy the caption from the
+          release queue. A custom caption replaces this one for that video.</p>
+        <div class="sec"><label class="f">Edit it yourself</label>
+          <div class="row wrap"><button class="btn small" onclick="makeKdenlive()" ${noVideo ? "disabled" : ""}>
+            ${T.kdenlive && T.kdenlive !== "pending" ? "Remake Kdenlive project" : "Make Kdenlive project"}</button>
+            <span class="muted" id="kdinfo">${kdInfo(T)}</span></div>
+          <p class="muted" style="margin:6px 0 0">Saved in the session's <code>edit</code> folder: synced camera footage on V1
+            and the untouched piano audio on A1, covering all your videos plus 2 seconds each side.</p></div>
+        <div class="sec"><label class="f">This take</label>
+          <div class="row wrap"><button class="btn small" onclick="splitTake()">Split at the playhead</button>
+            <button class="btn small danger" onclick="deleteTake()">Delete take</button></div>
+          <p class="muted" style="margin:6px 0 0">Splitting makes everything after the playhead a take of its own, taking along
+            the videos that start there. Deleting frees its stretch of the recording to make a take from again.</p></div>
+        <div class="row between" style="margin-top:16px">
+          <button class="btn ${T.status === "rejected" ? "" : "danger"}" onclick="toggleReject()">
+            ${T.status === "rejected" ? "Un-skip" : "Skip this take"}</button>
+          <button class="btn primary" onclick="queueTake()" ${noVideo ? "disabled" : ""}>Queue for release</button></div>
+        <p class="muted">Queueing renders every video and gives them the next open weekly slot, to post together.</p>
+      </div>
+    </div>`;
   const v = $("#v");
-  v.addEventListener("loadedmetadata", () => { drawCrop(); if (v.currentTime < T.full_in) v.currentTime = T.full_in; });
-  v.addEventListener("timeupdate", () => { if (clipStop && v.currentTime >= T.clip_out) { v.pause(); clipStop = false; } });
-  refreshMarks();
+  v.addEventListener("loadedmetadata", () => {
+    const vw = $("#vw");
+    vw.style.aspectRatio = `${v.videoWidth} / ${v.videoHeight}`;
+    vw.style.maxWidth = `calc(var(--stage-h) * ${v.videoWidth / v.videoHeight})`;
+    if (cur()) v.currentTime = cur().start;
+    drawCrop();
+  });
+  v.addEventListener("timeupdate", tickPlayhead);
+  v.addEventListener("seeked", tickPlayhead);
+  v.addEventListener("click", togglePlay);
+  v.addEventListener("pause", () => $("#playBtn").textContent = "▶");
+  v.addEventListener("play", () => {
+    $("#playBtn").textContent = "❚❚";
+    const loop = () => { if (!v.paused && v.isConnected) { tickPlayhead(); requestAnimationFrame(loop); } };
+    loop();
+  });
+  renderVideos();
 }
-function markRow(k, label) {
-  return `<div class="t" id="t_${k}">${label}</div>
-    <div class="mk"><button class="btn small" onclick="nudge('${k}',-0.5)">−½s</button>
-      <button class="btn small" onclick="seek('${k}')">Go to</button>
-      <button class="btn small primary" onclick="markHere('${k}')">Set to here</button>
-      <button class="btn small" onclick="nudge('${k}',0.5)">+½s</button></div>`;
+function tickPlayhead() {
+  const v = $("#v"); if (!v || !$("#scrub")) return;
+  $("#scrub").value = v.currentTime; $("#clock").textContent = fmt(v.currentTime);
+  if (stopAt !== null && v.currentTime >= stopAt) { v.pause(); stopAt = null; }
 }
-function refreshMarks() {
-  for (const [k, label] of [["full_in", "Start"], ["full_out", "End"], ["clip_in", "Start"], ["clip_out", "End"]])
-    $(`#t_${k}`).innerHTML = `${label}<br>${fmt(T[k])}`;
-  $("#flen").textContent = dur(T.full_out - T.full_in);
-  const cl = T.clip_out - T.clip_in;
-  $("#clen").textContent = dur(cl);
-  $("#cwarn").textContent = cl > 90 ? "Over 90 seconds — Facebook reels must be 90 s or less." :
-    cl < 3 ? "Clips need to be at least 3 seconds." : "";
+function togglePlay() { const v = $("#v"); stopAt = null; if (v.paused) v.play(); else v.pause(); }
+
+const timeRow = (k, label) => `<div class="trow">
+    <button class="btn small primary" onclick="markHere('${k}')"
+      title="Set the ${k} to the current position (key ${k === "start" ? "I" : "O"})">${label}</button>
+    <input class="time" id="t_${k}" inputmode="decimal" autocomplete="off" aria-label="${label} time"
+      title="Type a time, like 1:23.5" onchange="typeTime(this, '${k}')">
+    <button class="btn small" onclick="seekTo('${k}')" title="Move the video to the ${k}">Seek</button>
+    <span class="pair"><button class="btn small" onclick="nudge('${k}', -0.5)" aria-label="${label} ½ second earlier">−½</button
+      ><button class="btn small" onclick="nudge('${k}', 0.5)" aria-label="${label} ½ second later">+½</button></span></div>`;
+function renderVideos() {
+  $("#vids").innerHTML = T.videos.map((x, i) => i === sel ? `
+    <div class="vid on" id="vid_${i}">
+      <div class="row between"><b>${videoName(T.videos, i)}</b><span class="muted" id="vlen"></span></div>
+      <div class="seg" role="radiogroup" aria-label="Format">${Object.entries(FORMATS).map(([f, [label, , ratio]]) => `
+        <button class="${x.format === f ? "on" : ""}" role="radio" aria-checked="${x.format === f}"
+          onclick="setFormat('${f}')">${label} <span>${ratio}</span></button>`).join("")}</div>
+      <div class="framing"><div class="row">
+          <label for="zoom" class="muted">Zoom</label>
+          <input type="range" id="zoom" min="1" max="3" step="0.05" value="${x.zoom}"
+            oninput="cur().zoom = +this.value; drawCrop(); save()">
+          <span class="clock" id="zoomv"></span>
+          <button class="btn small" onclick="centerCrop()">Center</button></div>
+        <div class="muted" id="res"></div></div>
+      ${timeRow("start", "Start")}${timeRow("end", "End")}
+      <div class="warn" id="vwarn"></div>
+      <label class="row owncap"><input type="checkbox" ${x.caption !== null ? "checked" : ""}
+        onchange="ownCaption(this.checked)"> Custom caption</label>
+      ${x.caption !== null ? `<textarea id="vcap" oninput="cur().caption=this.value; save()">${esc(x.caption)}</textarea>` : ""}
+      <div class="row between" style="margin-top:10px">
+        <button class="btn small" onclick="playVideo()">▶ Play this video</button>
+        <button class="btn small danger" onclick="removeVideo()">Remove</button></div>
+    </div>` : `
+    <button class="vid" id="vid_${i}" onclick="pickVideo(${i})"><b>${videoName(T.videos, i)}</b>
+      <span class="muted">${fmt(x.start)} – ${fmt(x.end)} · ${dur(x.end - x.start)}</span></button>`).join("")
+    || `<p class="muted">No videos yet. Add one to release this take.</p>`;
+  refreshTimes();
 }
-function clamp() {
-  const max = (T.a_end - T.a_start);
-  for (const k of ["full_in", "full_out", "clip_in", "clip_out"]) T[k] = Math.min(Math.max(0, +T[k].toFixed(2)), max);
-  if (T.full_out <= T.full_in) T.full_out = Math.min(max, T.full_in + 1);
-  if (T.clip_out <= T.clip_in) T.clip_out = Math.min(max, T.clip_in + 1);
+function refreshTimes() {
+  const x = cur();
+  if (x) {
+    for (const k of ["start", "end"]) { const el = $(`#t_${k}`); el.value = fmt(x[k]); el.classList.remove("bad"); }
+    const len = x.end - x.start;
+    $("#vlen").textContent = dur(len);
+    $("#vwarn").textContent = len < 3 ? "Videos need to be at least 3 seconds." :
+      x.format === "reel" && len > 90 ? "Over 90 seconds — Facebook reels must be 90 s or less." : "";
+  }
+  drawCrop();
 }
-function markHere(k) { T[k] = $("#v").currentTime; clamp(); refreshMarks(); save(); }
-function nudge(k, d) { T[k] += d; clamp(); refreshMarks(); save(); seek(k); }
-function seek(k) { const v = $("#v"); v.currentTime = T[k]; }
-let clipStop = false;
-function playClip() { const v = $("#v"); v.currentTime = T.clip_in; clipStop = true;
-  $("#vw").classList.add("showcrop"); v.play(); }
+function clampVideo(x) {
+  const max = takeLen();
+  for (const k of ["start", "end"]) x[k] = Math.min(Math.max(0, +x[k].toFixed(2)), max);
+  if (x.end <= x.start) { x.end = Math.min(max, x.start + 1); x.start = Math.min(x.start, x.end - 0.5); }
+}
+function setTime(k, t) { cur()[k] = t; clampVideo(cur()); refreshTimes(); save(); }
+function markHere(k) { setTime(k, $("#v").currentTime); }
+function nudge(k, d) { setTime(k, cur()[k] + d); seekTo(k); }
+function seekTo(k) { $("#v").currentTime = cur()[k]; }
+function typeTime(input, k) {
+  const t = parseTime(input.value);
+  if (t === null) { input.classList.add("bad"); toast("Type a time like 1:23.5 or 83.5"); return; }
+  setTime(k, t); seekTo(k);
+}
+function pickVideo(i) { sel = i; stopAt = null; renderVideos(); seekTo("start"); }
+function setFormat(f) { cur().format = f; renderVideos(); save(); }
+function ownCaption(on) {
+  cur().caption = on ? (T.caption || "") : null; renderVideos(); save();
+  if (on) $("#vcap").focus();
+}
+function playVideo() { const v = $("#v"); v.currentTime = cur().start; v.play(); stopAt = cur().end; }
+function addVideo() {
+  const max = takeLen(), start = Math.min($("#v").currentTime || 0, Math.max(0, max - 1));
+  T.videos.push({format: "reel", start, end: Math.min(max, start + (state.status.clip_seconds || 45)),
+                 crop_x: 0.5, crop_y: 0.5, zoom: 1, caption: null});
+  sel = T.videos.length - 1; clampVideo(cur()); renderVideos(); save();
+  $(`#vid_${sel}`).scrollIntoView({block: "nearest"});
+}
+function removeVideo() {
+  const name = videoName(T.videos, sel);
+  T.videos.splice(sel, 1); sel = Math.max(0, Math.min(sel, T.videos.length - 1)); stopAt = null;
+  renderVideos(); save(); toast(`Removed ${name}`);
+}
+
+// the crop window as fractions of the frame: the biggest box of the video's shape, shrunk by zoom
+function cropGeom(x) {
+  const v = $("#v"), A = v.videoWidth / v.videoHeight, r = FORMATS[x.format][1];
+  let w = 1, h = 1;
+  if (A > r) w = r / A; else h = A / r;
+  w /= x.zoom; h /= x.zoom;
+  return {w, h, left: x.crop_x * (1 - w), top: x.crop_y * (1 - h)};
+}
 function drawCrop() {
-  const v = $("#v"); if (!v.videoWidth) return;
-  const W = v.videoWidth, H = v.videoHeight;
-  if (W * 16 <= H * 9) { $("#crop").style.display = "none"; return; }
-  const w = (H * 9 / 16) / W;
-  const c = $("#crop"); c.style.width = (w * 100) + "%"; c.style.left = (T.crop_x * (1 - w) * 100) + "%";
+  const v = $("#v"), c = $("#crop"), x = cur();
+  if (!v || !c) return;
+  if (!x || !v.videoWidth) { c.style.display = "none"; return; }
+  const g = cropGeom(x);
+  c.style.display = g.w > 0.999 && g.h > 0.999 ? "none" : "block";
+  Object.assign(c.style, {left: `${g.left * 100}%`, top: `${g.top * 100}%`,
+                          width: `${g.w * 100}%`, height: `${g.h * 100}%`});
+  $("#zoomv").textContent = `${x.zoom.toFixed(2)}×`;
+  const yh = state.status.youtube_height || 1080;
+  const [ow, oh] = {youtube: [Math.round(yh * 16 / 9), yh], reel: [1080, 1920], instagram: [1080, 1350]}[x.format];
+  const res = $("#res");
+  if (T.src_w) {
+    const pw = Math.round(g.w * T.src_w), ph = Math.round(g.h * T.src_h), up = ow / pw;
+    res.textContent = `${pw}×${ph} camera px → ${ow}×${oh}` +
+      (up > 1.02 ? ` · ${up.toFixed(1)}× enlarged${up > 1.5 ? ", may look soft" : ""}` : "");
+    res.className = up > 1.5 ? "warn" : "muted";
+    res.title = "Camera pixels used for this video, and how much they get enlarged to fill it";
+  }
 }
-function save() {
+function centerCrop() { cur().crop_x = 0.5; cur().crop_y = 0.5; drawCrop(); save(); }
+function dragCrop(e) {
+  const x = cur(); if (!x) return;
+  e.preventDefault();
+  const box = $("#vw").getBoundingClientRect(), g = cropGeom(x);
+  const x0 = e.clientX, y0 = e.clientY, cx = x.crop_x, cy = x.crop_y;
+  const clamp01 = n => +Math.min(1, Math.max(0, n)).toFixed(3);
+  const move = ev => {
+    if (g.w < 0.999) x.crop_x = clamp01(cx + (ev.clientX - x0) / (box.width * (1 - g.w)));
+    if (g.h < 0.999) x.crop_y = clamp01(cy + (ev.clientY - y0) / (box.height * (1 - g.h)));
+    drawCrop();
+  };
+  const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); save(); };
+  addEventListener("pointermove", move); addEventListener("pointerup", up);
+}
+document.addEventListener("keydown", e => {
+  if (state.view !== "edit" || !T || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.matches("input:not([type=checkbox]):not([type=range]), textarea")) return;
+  const k = e.key.toLowerCase(), v = $("#v");
+  if (k === " ") { e.preventDefault(); togglePlay(); }
+  else if (k === "i" && cur()) markHere("start");
+  else if (k === "o" && cur()) markHere("end");
+  else if ((k === "arrowleft" || k === "arrowright") && !e.target.matches("input")) {
+    e.preventDefault(); v.currentTime = Math.max(0, v.currentTime + (k === "arrowleft" ? -0.5 : 0.5)); }
+});
+
+function save() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 500); }
+async function saveNow() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
-    const body = {song: T.song, caption: T.caption, crop_x: T.crop_x, full_in: T.full_in, full_out: T.full_out,
-                  clip_in: T.clip_in, clip_out: T.clip_out};
-    const r = await api(`/api/takes/${T.id}`, {method: "PATCH", json: body});
-    const i = takeCache.findIndex(t => t.id === r.id); if (i >= 0) takeCache[i] = r;
-  }, 500);
+  const r = await api(`/api/takes/${T.id}`, {method: "PATCH",
+    json: {song: T.song, caption: T.caption, videos: T.videos}});
+  const i = takeCache.findIndex(t => t.id === r.id); if (i >= 0) takeCache[i] = {...takeCache[i], ...r};
+  return r;
 }
 function kdInfo(t) {
   if (t.kdenlive === "pending") return "Making…";
@@ -417,8 +643,7 @@ function kdInfo(t) {
   return "";
 }
 async function makeKdenlive() {
-  clearTimeout(saveTimer);
-  await api(`/api/takes/${T.id}`, {method: "PATCH", json: {full_in: T.full_in, full_out: T.full_out}});
+  await saveNow();
   await api(`/api/takes/${T.id}/kdenlive`, {method: "POST"});
   $("#kdinfo").textContent = "Making…"; toast("Making the Kdenlive project");
   const tick = async () => {
@@ -429,15 +654,27 @@ async function makeKdenlive() {
   };
   setTimeout(tick, 1500);
 }
+async function splitTake() {
+  const at = $("#v").currentTime;
+  if (!confirm(`Split take ${T.take_no} at ${dur(at)}? The rest becomes a new take.`)) return;
+  await saveNow();
+  await api(`/api/takes/${T.id}/split`, {method: "POST", json: {at}});
+  toast("Split in two; making their previews"); takeCache = []; go("takes", state.session);
+}
+async function deleteTake() {
+  if (!confirm(`Delete take ${T.take_no} of ${T.song}? Its stretch of the recording can be made a take again.`)) return;
+  clearTimeout(saveTimer); saveTimer = null;
+  await api(`/api/takes/${T.id}`, {method: "DELETE"});
+  toast("Take deleted"); takeCache = []; go("takes", state.session);
+}
 async function toggleReject() {
   T.status = T.status === "rejected" ? "new" : "rejected";
   await api(`/api/takes/${T.id}`, {method: "PATCH", json: {status: T.status}});
   go("takes", state.session);
 }
 async function queueTake() {
-  clearTimeout(saveTimer);
-  await api(`/api/takes/${T.id}`, {method: "PATCH", json: {song: T.song, caption: T.caption, crop_x: T.crop_x,
-    full_in: T.full_in, full_out: T.full_out, clip_in: T.clip_in, clip_out: T.clip_out}});
+  if (!T.videos.length) { toast("Add a video first"); return; }
+  await saveNow();
   const p = await api(`/api/takes/${T.id}/queue`, {method: "POST"});
   toast(`Queued for ${niceSlot(p.slot)} — rendering now`);
   go("takes", state.session);
@@ -449,8 +686,10 @@ function niceSlot(s) {
   return d.toLocaleString(undefined, {weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
 }
 const PLATFORMS = [["youtube_done", "YouTube"], ["ig_done", "Instagram"], ["fb_done", "Facebook"], ["tiktok_done", "TikTok"]];
+let tagsOpen = false;
+const PLATFORM_ORDER = ["youtube", "instagram", "facebook", "tiktok"];
 async function viewQueue() {
-  const posts = await api("/api/posts");
+  const [posts, tagInfo] = await Promise.all([api("/api/posts"), api("/api/settings/tags")]);
   const up = posts.filter(p => p.status !== "published"), done = posts.filter(p => p.status === "published").reverse();
   const now = new Date();
   const chip = p => p.status === "rendering" ? `<span class="chip acc">rendering</span>`
@@ -460,7 +699,8 @@ async function viewQueue() {
   const card = (p, i, arr) => `
     <div class="card">
       <div class="row between"><b>${esc(p.title)}</b>${chip(p)}</div>
-      <div class="muted">Take ${p.take_no ?? "?"} · clip ${dur(p.clip_out - p.clip_in)} · full ${dur(p.full_out - p.full_in)}</div>
+      <div class="muted">Take ${p.take_no ?? "?"} ·
+        ${p.videos.map((x, n) => `${videoName(p.videos, n)} ${dur(x.end - x.start)}`).join(" · ") || "no videos"}</div>
       ${p.status === "published" ? `<div class="muted">Posted ${esc((p.published_at || "").slice(0, 10))}:
           ${PLATFORMS.filter(([k]) => p[k]).map(([, n]) => n).join(", ") || "marked done"}</div>` : `
       <label class="f">Release</label>
@@ -469,16 +709,25 @@ async function viewQueue() {
         <button class="btn small" ${i === arr.length - 1 ? "disabled" : ""} onclick="swap(${p.id}, ${arr[i + 1]?.id})">↓</button></div>`}
       ${p.error ? `<div class="warn" style="margin-top:6px">${esc(p.error)}</div>` : ""}
       ${["ready", "published"].includes(p.status) ? `
-        <div class="row wrap" style="margin-top:10px">
-          <a class="btn small" href="/media/post/${p.id}/youtube?dl=1">⬇ Full version</a>
-          <a class="btn small" href="/media/post/${p.id}/vertical?dl=1">⬇ Vertical clip</a>
-          <button class="btn small" onclick="copyCap(${p.id})">Copy caption</button>
-          <a class="btn small" href="/media/post/${p.id}/vertical" target="_blank">▶ Watch clip</a></div>
+        ${p.videos.map((x, n) => `<div class="row wrap" style="margin-top:6px">
+          <span class="muted" style="min-width:118px">${videoName(p.videos, n)} · ${dur(x.end - x.start)}</span>
+          <a class="btn small" href="/media/post/${p.id}/${n + 1}?dl=1">⬇ Download</a>
+          <a class="btn small" href="/media/post/${p.id}/${n + 1}" target="_blank">▶ Watch</a>
+          ${x.caption != null ? `<button class="btn small" onclick="copyCustom(${p.id}, ${n})">Copy custom caption</button>` : ""}
+          </div>`).join("")}
+        <div class="row wrap" style="margin-top:10px"><span class="muted">Copy caption for</span>
+          ${PLATFORM_ORDER.map(k => [k, p.captions[k]]).map(([k, c]) => `<button class="btn small" onclick="copyFor(${p.id}, '${k}')"
+            ${c.limit && c.tags > c.limit ? `title="${c.tags} hashtags; ${tagInfo.platforms[k]} allows ${c.limit}"` : ""}>
+            ${tagInfo.platforms[k]}${c.limit && c.tags > c.limit ? ` <span class="warn">· ${c.tags} tags</span>` : ""}</button>`).join("")}
+          <button class="btn small" onclick="copyTitle(${p.id})">YouTube title</button></div>
         <div class="row wrap" style="margin-top:8px; gap:14px">
           ${PLATFORMS.map(([k, n]) => `<label class="row"><input type="checkbox" ${p[k] ? "checked" : ""}
             onchange="tick(${p.id}, '${k}', this.checked)"> ${n}</label>`).join("")}</div>` : ""}
-      <details style="margin-top:8px"><summary class="muted">Caption &amp; more</summary>
-        ${p.status !== "published" ? `<textarea onchange="editPost(${p.id}, {caption: this.value})">${esc(p.caption)}</textarea>` : ""}
+      <details style="margin-top:8px"><summary class="muted">Title, caption &amp; more</summary>
+        ${p.status !== "published" ? `<label class="f">Title (YouTube)</label>
+          <input type="text" value="${esc(p.title)}" onchange="editPost(${p.id}, {title: this.value})">
+          <label class="f">Caption, before each platform's tags</label>
+          <textarea onchange="editPost(${p.id}, {caption: this.value})">${esc(p.caption)}</textarea>` : ""}
         <div class="row wrap" style="margin-top:8px">
           ${p.status === "ready" ? `<button class="btn small" onclick="markPosted(${p.id}, true)">Mark as posted</button>` : ""}
           ${p.status === "published" ? `<button class="btn small" onclick="markPosted(${p.id}, false)">Back to queue</button>` : ""}
@@ -486,13 +735,33 @@ async function viewQueue() {
           ${p.status !== "published" ? `<button class="btn small danger" onclick="removePost(${p.id})">Remove from queue</button>` : ""}
         </div></details>
     </div>`;
-  window._posts = posts;
+  window._posts = posts; window._platforms = tagInfo.platforms;
   $("#main").innerHTML = `
     <h2>Coming up</h2>
     ${up.length ? up.map(card).join("") : `<div class="empty">Nothing queued. Open a session and queue a take.</div>`}
     ${up.length ? `<p class="muted">Upload each one on its release day (or schedule it ahead in YouTube Studio,
       Meta Business Suite and TikTok), then tick where it went. It moves to Posted once all four are ticked.</p>` : ""}
-    ${done.length ? `<h2>Posted</h2>${done.map(card).join("")}` : ""}`;
+    ${done.length ? `<h2>Posted</h2>${done.map(card).join("")}` : ""}
+    <details class="card" style="margin-top:18px" ${tagsOpen ? "open" : ""} ontoggle="tagsOpen = this.open">
+      <summary><b>Platform tags</b> <span class="muted">· added to each caption you copy</span></summary>
+      ${PLATFORM_ORDER.map(k => [k, tagInfo.platforms[k]]).map(([k, name]) => `
+        <label class="f" for="tag_${k}">${name} <span id="tagn_${k}"></span></label>
+        <input type="text" id="tag_${k}" value="${esc(tagInfo.tags[k])}" autocomplete="off"
+          oninput="countTags('${k}', this.value, ${tagInfo.limits[k] ?? "null"})" onchange="saveTags('${k}', this.value)">`).join("")}
+      <p class="muted">Instagram allows 5 hashtags per post (most reports since December 2025). YouTube shows up to 3 next
+        to the title and ignores them all if there are too many. On TikTok, plain words such as “jazz piano” help search
+        as much as hashtags. Hashtags already in a caption aren't repeated.</p>
+    </details>`;
+  for (const k of PLATFORM_ORDER) countTags(k, tagInfo.tags[k], tagInfo.limits[k] ?? null);
+}
+function countTags(k, value, limit) {
+  const n = (value.match(/#\w+/g) || []).length, el = $(`#tagn_${k}`);
+  el.textContent = `· ${n} hashtag${n === 1 ? "" : "s"}${limit && n > limit ? ` — over the ${limit} allowed` : ""}`;
+  el.className = limit && n > limit ? "warn" : "muted";
+}
+async function saveTags(k, value) {
+  await api("/api/settings/tags", {method: "PATCH", json: {tags: {[k]: value}}});
+  toast("Tags saved"); tagsOpen = true; render();
 }
 async function tick(id, key, on) {
   await api(`/api/posts/${id}`, {method: "PATCH", json: {[key]: on ? 1 : 0}});
@@ -502,13 +771,26 @@ async function tick(id, key, on) {
 async function markPosted(id, on) { await api(`/api/posts/${id}/posted`, {method: "POST", json: {posted: on}});
   toast(on ? "Moved to Posted" : "Back in the queue"); render(); }
 async function editPost(id, vals) { await api(`/api/posts/${id}`, {method: "PATCH", json: vals});
-  if (vals.slot) { toast("Release time changed"); render(); } }
+  if (vals.slot) { toast("Release time changed"); render(); }
+  else if ("caption" in vals || "title" in vals) { toast("Saved"); render(); } }
 async function swap(a, b) { await api(`/api/posts/${a}/swap/${b}`, {method: "POST"}); render(); }
-async function copyCap(id) {
-  const p = window._posts.find(p => p.id === id);
-  try { await navigator.clipboard.writeText(p.caption || ""); toast("Caption copied"); }
-  catch (e) { prompt("Copy the caption:", p.caption || ""); }
+// The clipboard API needs https or localhost; phones open the page over plain http on the home
+// network, so fall back to selecting a hidden text box and the browser's copy command.
+async function copyText(text, what) {
+  if (navigator.clipboard && window.isSecureContext) {
+    try { await navigator.clipboard.writeText(text); toast(`${what} copied`); return; } catch (e) { /* below */ }
+  }
+  const t = document.createElement("textarea");
+  t.value = text; t.setAttribute("readonly", ""); t.style.cssText = "position:fixed; top:0; opacity:0";
+  document.body.appendChild(t); t.select(); t.setSelectionRange(0, text.length);
+  let ok = false; try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+  t.remove();
+  if (ok) toast(`${what} copied`); else prompt(`Copy the ${what.toLowerCase()}:`, text);
 }
+const post = id => window._posts.find(p => p.id === id);
+function copyFor(id, k) { copyText(post(id).captions[k].text, `${window._platforms[k]} caption`); }
+function copyCustom(id, n) { copyText(post(id).videos[n].caption, "Custom caption"); }
+function copyTitle(id) { copyText(post(id).title || "", "YouTube title"); }
 async function retry(id) { await api(`/api/posts/${id}/retry`, {method: "POST"}); toast("Retrying"); render(); }
 async function removePost(id) { if (!confirm("Remove this from the queue and delete its rendered files?")) return;
   await api(`/api/posts/${id}`, {method: "DELETE"}); render(); }

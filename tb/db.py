@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS posts (
   youtube_file TEXT, vertical_file TEXT,
   youtube_done INTEGER DEFAULT 0, ig_done INTEGER DEFAULT 0, fb_done INTEGER DEFAULT 0,
   tiktok_done INTEGER DEFAULT 0, created TEXT, published_at TEXT);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS jobs (
   id INTEGER PRIMARY KEY, kind TEXT, ref INTEGER, status TEXT DEFAULT 'queued',
   message TEXT DEFAULT '', created TEXT, updated TEXT);
@@ -35,7 +36,11 @@ MIGRATIONS = [("takes", "kdenlive", "TEXT"),
               ("posts", "ig_done", "INTEGER DEFAULT 0"),
               ("posts", "fb_done", "INTEGER DEFAULT 0"),
               ("takes", "sync_video_id", "INTEGER"),
-              ("takes", "sync_delta", "REAL")]
+              ("takes", "sync_delta", "REAL"),
+              ("takes", "clips", "TEXT"),            # legacy, read by tb/videos.py
+              ("posts", "clips", "TEXT"),
+              ("takes", "videos", "TEXT"),           # JSON list; see tb/videos.py
+              ("posts", "videos", "TEXT")]
 
 # takes.sync_offset was an absolute offset applied to every camera file. Convert it to a
 # correction of the first camera file (the one it was measured in), so the take renders

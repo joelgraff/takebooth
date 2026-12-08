@@ -63,11 +63,36 @@ class SingleChirpFileTest(unittest.TestCase):
                                       SYNC, (TAKE2, TAKE3), "chirp")
 
     def test_snaps_a_rough_music_match_to_the_chirp(self):
-        off, _ = self.sync(camera(60, [2.0]), music=(3.6, 8.0))   # true offset 3.0
+        off, _, how = self.sync(camera(60, [2.0]), music=(3.6, 8.0))   # true offset 3.0
         self.assertAlmostEqual(off, 3.0, places=2)
+        self.assertEqual(how, "chirp")
 
     def test_keeps_the_music_match_when_no_chirp_is_near(self):
-        self.assertEqual(self.sync(camera(60, []), music=(3.6, 8.0)), (3.6, 8.0))
+        self.assertEqual(self.sync(camera(60, []), music=(3.6, 8.0)), (3.6, 8.0, "music"))
+
+
+class SyncWarningTest(unittest.TestCase):
+    """Each sync method scores on its own scale, so each gets its own 'check it' threshold."""
+
+    def test_a_typical_chirp_match_is_not_flagged(self):
+        self.assertEqual(analyze.sync_note("chirp", 0.38, "chirp"),
+                         "sync chirp, confidence 0.38")
+
+    def test_a_weak_chirp_match_is_flagged(self):
+        self.assertIn("LOW - check it", analyze.sync_note("chirp", 0.22, "chirp"))
+
+    def test_music_keeps_its_threshold(self):
+        self.assertEqual(analyze.sync_note("music", 12.4), "music match, confidence 12")
+        self.assertIn("LOW - check it", analyze.sync_note("music", 6.0))
+
+    def test_music_fallback_in_a_chirp_session_is_flagged_however_strong(self):
+        self.assertEqual(analyze.sync_note("music", 30.0, "chirp"),
+                         "music match, confidence 30, no sync chirp found - check it")
+
+    def test_a_chirp_outranks_a_higher_music_score(self):
+        ranked = sorted([("music", 14.0), ("chirp", 0.38)],
+                        key=lambda r: analyze.sync_rank(*r), reverse=True)
+        self.assertEqual(ranked[0][0], "chirp")
 
 
 class SessionPlacementTest(unittest.TestCase):

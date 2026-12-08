@@ -87,7 +87,7 @@ def _run_job(job, cfg):
 
     def progress(msg):
         db.job_msg(jid, msg)
-        if job["kind"] == "ingest":
+        if job["kind"] in ("ingest", "append"):
             db.update("sessions", job["ref"], message=msg)
 
     if job["kind"] == "ingest":
@@ -98,6 +98,23 @@ def _run_job(job, cfg):
         except Exception as e:
             db.update("sessions", job["ref"], status="failed", message=str(e)[:300])
             raise
+    elif job["kind"] == "append":
+        # a recording added to a session: its takes join the ones already there, which keep
+        # their edits; if this fails, those takes are still usable
+        db.update("sessions", job["ref"], status="analyzing")
+        try:
+            n = analyze.ingest(job["ref"], cfg, progress, only_new=True)
+            db.update("sessions", job["ref"], status="ready", message=f"{n} takes")
+        except Exception as e:
+            n = db.row("SELECT COUNT(*) AS n FROM takes WHERE session_id=?", job["ref"])["n"]
+            db.update("sessions", job["ref"], status="ready",
+                      message=f"{n} takes · adding a recording failed: {str(e)[:200]}")
+            raise
+    elif job["kind"] == "proxy":
+        take = db.row("SELECT * FROM takes WHERE id=?", job["ref"])
+        if take:
+            progress("Making preview")
+            analyze.make_proxy(take, cfg, lambda percent: progress(f"Making preview · {percent}%"))
     elif job["kind"] == "render":
         db.update("posts", job["ref"], status="rendering", error="")
         try:

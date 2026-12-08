@@ -9,14 +9,20 @@ A weekly recording pipeline for piano videos. It runs on a Linux laptop:
 3. Takebooth **syncs** each camera file to the audio recording, **finds each take** from the
    spoken slate and clap, and makes small preview videos.
 4. On a phone, **review** the takes and pick one of two paths for each:
-   - **Queue for release:** set the start/end of the full version and of the short clip, the
-     vertical framing and the caption. Takebooth renders a 16:9 full version (YouTube) and a
-     9:16 clip (Reels / Shorts / TikTok) with EQ'd, loudness-matched audio, and puts it in the
-     next weekly release slot.
+   - **Queue for release:** a take is the master recording, and you make videos from it, each
+     with its own format (YouTube 16:9, Reel 9:16, Instagram 4:5), start and end, and crop
+     window. A new take starts with a YouTube copy of the whole take; add more with
+     **+ New video**. Set a time by typing it (1:23.5) or by scrubbing and pressing **Start** /
+     **End** (keys I and O); drag the crop window on the preview and zoom it. Videos share the
+     take's caption unless you give one its own. Queueing renders every video with EQ'd,
+     loudness-matched audio into the next weekly release slot, to post together.
    - **Make Kdenlive project:** writes a ready-to-edit Kdenlive project into the session's
      `edit/` folder with the camera footage and untouched piano audio already lined up.
-5. The **release queue** holds the finished files and captions. Upload them on the release day
-   (or schedule them ahead in each app), tick where each one went, and it moves to Posted.
+5. The **release queue** holds the finished files and captions. **Copy caption for** YouTube,
+   Instagram, Facebook or TikTok gives the take's caption plus that platform's tag line (set
+   under **Platform tags** at the bottom of the queue; Instagram allows 5 hashtags). Upload on
+   the release day (or schedule them ahead in each app), tick where each one went, and it moves
+   to Posted.
 
 ## Recording routine
 
@@ -50,6 +56,13 @@ recording when finished, then select the camera's `.MP4`
 files from the page and Takebooth copies them from the camera/SD card into the staged session
 automatically. Then choose **Import and analyze**. Staging keeps the session out of the analyzer
 until the camera files are ready. Manual song markers replace spoken-title recognition.
+
+To add takes to a session you've already recorded (another evening, or after a break), tap
+**Record more takes** on its takes page, or pick it under **Record into** before starting.
+It's recorded the same way, chirp included, and **Add to the session and analyze** puts the
+new recording and its camera files in the session's folder (`takebooth-more-2/`, `-3/`, …).
+Only the new recording is analyzed: its takes come after the ones already there, which keep
+your edits. **Re-analyze session** starts over from all its recordings and loses edits.
 
 Audio capture uses the laptop's ALSA input. The default device is `default`; if needed, find a
 device with `arecord -l` and set it in `~/.config/takebooth/config.toml`:
@@ -129,10 +142,16 @@ Uploading is manual on purpose: YouTube and TikTok lock videos uploaded by perso
 
 ## If something's off
 
-- **A take is missing or two songs were merged:** the clap or slate wasn't picked up. Open the
-  take and set the start/end marks around the part you want. You can queue the same take
-  more than once with different marks.
-- **A false take:** tap **Skip this take**.
+- **Two takes were run together:** open the take, put the playhead where the second one
+  starts and tap **Split at the playhead**. Videos that start after that point go with the
+  new take.
+- **A take was missed:** the takes page lists stretches of 20 seconds or more that no take
+  covers under **Not in any take**. **Make a take** turns one into a take (its preview takes
+  a minute); trim it with its video's Start and End.
+- **A take starts or ends in the wrong place:** **Delete take** frees its stretch of the
+  recording, which then shows under **Not in any take** with the gaps around it, to make
+  again. Takes without a spoken slate are renumbered in recording order.
+- **A false take:** tap **Skip this take**, or **Delete take**.
 - **Sync looks wrong:** run the `ingest` command above and look at each camera file's sync
   confidence. A clap at the start of each camera file makes sync certain.
 - **Clap detection too sensitive or not sensitive enough:** adjust the thresholds in `[slate]`

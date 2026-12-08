@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import db, media
+from . import db, media, videos
 
 RATE = 16000
 HOP = 160                 # 10 ms frames
@@ -122,6 +122,24 @@ def _note_fingerprint(path, at, channel=None):
 
 CHIRP_RATE = 8000
 MIN_CHIRP_SCORE = 0.2     # real chirps score ~0.4; room noise and piano stay under ~0.13
+
+# Each sync method scores on its own scale; below these an offset is worth checking by eye.
+LOW_CONFIDENCE = {"chirp": 0.3, "marker": 8.0, "music": 8.0}
+METHOD_NAMES = {"chirp": "sync chirp", "marker": "sync note", "music": "music match"}
+
+
+def sync_note(method, conf, expected=None):
+    """Progress text for how a camera file was placed, flagging results to check."""
+    text = f"{METHOD_NAMES[method]}, confidence {conf:.2f}" if method == "chirp" else \
+        f"{METHOD_NAMES[method]}, confidence {conf:.0f}"
+    if expected and method != expected:
+        return f"{text}, no {METHOD_NAMES[expected]} found - check it"
+    return f"{text}, LOW - check it" if conf < LOW_CONFIDENCE[method] else text
+
+
+def sync_rank(method, conf):
+    """Sort key across methods: a confident result first, then marker over music, then score."""
+    return conf >= LOW_CONFIDENCE[method], method != "music", conf
 
 
 def chirp_scores(video_path):
@@ -355,7 +373,10 @@ def marked_sync_offset(F_video, F_audio, marker_time, validation_times=(),
 
 def sync_video(video_path, vid_dur, F_audio, audio_path, audio_channel, marker_time=None,
                validation_times=(), marker_method=None):
-    """Offset such that audio_time = video_time + offset, and a confidence score."""
+    """(offset, confidence, method) such that audio_time = video_time + offset.
+
+    method is "chirp", "marker" or "music"; each scores confidence on its own scale
+    (see LOW_CONFIDENCE)."""
     Fv = features(video_path)
     if marker_time is not None:
         marked = (sync_chirp_offset(video_path, marker_time, validation_times)
@@ -363,15 +384,15 @@ def sync_video(video_path, vid_dur, F_audio, audio_path, audio_channel, marker_t
                   marked_sync_offset(Fv, F_audio, marker_time, validation_times,
                                      video_path, audio_path, audio_channel))
         if marked:
-            return marked
+            return (*marked, "chirp" if marker_method == "chirp" else "marker")
     music = _music_offset(Fv, F_audio, video_path, vid_dur, audio_path, audio_channel)
     if marker_time is not None and marker_method == "chirp":
         # the chirps couldn't place this file on their own (e.g. it holds only one chirp):
         # use the music match to tell which marker's chirp it is, then lock onto that chirp
         snapped = chirp_near(video_path, vid_dur, music[0], (marker_time, *validation_times))
         if snapped:
-            return snapped
-    return music
+            return (*snapped, "chirp")
+    return (*music, "music")
 
 
 def chirp_near(video_path, vid_dur, offset, marker_times, window_seconds=1.5):
@@ -547,23 +568,91 @@ def single_take_start(F, videos, audio_duration):
     return start
 
 
-def ingest(session_id, cfg, progress=lambda m: None):
-    """Analyze a session folder and create its takes and proxies."""
+MORE_PREFIX = "takebooth-more-"   # a recording added to a session later, in its own folder
+
+
+def recordings(folder):
+    """The session's recordings as (folder, media files): the session folder itself, then
+    each recording added to it later, in the order they were added."""
+    folder = Path(folder)
+    files = sorted(p for p in folder.rglob("*") if p.is_file() and not p.name.startswith(".")
+                   and p.suffix.lower() in media.VIDEO_EXT | media.AUDIO_EXT)
+    more = sorted((d for d in folder.iterdir() if d.is_dir() and d.name.startswith(MORE_PREFIX)
+                   and d.name[len(MORE_PREFIX):].isdigit()),
+                  key=lambda d: int(d.name[len(MORE_PREFIX):]))
+    own = [p for p in files if not any(d in p.parents for d in more)]
+    return [(folder, own)] + [(d, [p for p in files if d in p.parents]) for d in more]
+
+
+def ingest(session_id, cfg, progress=lambda m: None, only_new=False):
+    """Analyze a session folder and create its takes and proxies. With only_new, analyze just
+    the recordings added since, after the takes already there (which are left as they are).
+    Returns how many takes the session has."""
     sess = db.row("SELECT * FROM sessions WHERE id=?", session_id)
-    folder = Path(sess["folder"])
-    files = sorted(p for p in folder.rglob("*") if p.is_file() and not p.name.startswith("."))
+    units = recordings(sess["folder"])
+    if only_new:
+        known = {r["path"] for r in db.rows(
+            "SELECT path FROM audios WHERE session_id=? UNION SELECT path FROM videos "
+            "WHERE session_id=?", session_id, session_id)}
+        units = [(d, fs) for d, fs in units[1:] if fs and not any(str(p) in known for p in fs)]
+        idx = (db.row("SELECT MAX(idx) AS n FROM takes WHERE session_id=?", session_id)["n"]
+               or 0)
+    else:
+        if not any(fs for _, fs in units):
+            raise RuntimeError("no video or audio files found")
+        for t in db.rows("SELECT proxy FROM takes WHERE session_id=?", session_id):
+            if t["proxy"] and os.path.exists(t["proxy"]):
+                os.unlink(t["proxy"])
+        db.execute("DELETE FROM takes WHERE session_id=?", session_id)
+        db.execute("DELETE FROM videos WHERE session_id=?", session_id)
+        db.execute("DELETE FROM audios WHERE session_id=?", session_id)
+        idx = 0
+    first = idx
+    counts = {}       # song -> takes so far, so a recording added later continues the numbering
+    for t in db.rows("SELECT song, MAX(take_no) AS n FROM takes WHERE session_id=? GROUP BY song",
+                     session_id):
+        counts[t["song"]] = t["n"] or 0
+    shared = {"model": None}
+    for folder, files in units:
+        if not files:
+            continue
+        try:
+            idx = _ingest_recording(session_id, cfg, folder, files, idx, counts, shared, progress)
+        except Exception:
+            if only_new:   # leave no half-analyzed recording behind, so it can be tried again
+                forget_recording(session_id, files)
+            raise
+
+    takes = db.rows("SELECT * FROM takes WHERE session_id=? AND idx>? ORDER BY idx",
+                    session_id, first)
+    for n, t in enumerate(takes, 1):
+        prefix = f"Making preview {n} of {len(takes)}"
+        progress(prefix)
+        make_proxy(t, cfg, lambda percent: progress(f"{prefix} · {percent}%"))
+    return db.row("SELECT COUNT(*) AS n FROM takes WHERE session_id=?", session_id)["n"]
+
+
+def forget_recording(session_id, files):
+    """Remove one recording's rows (audio, camera files, takes) from a session."""
+    paths = [str(p) for p in files]
+    marks = ",".join("?" * len(paths))
+    aids = [r["id"] for r in db.rows(
+        f"SELECT id FROM audios WHERE session_id=? AND path IN ({marks})", session_id, *paths)]
+    for aid in aids:
+        for t in db.rows("SELECT proxy FROM takes WHERE audio_id=?", aid):
+            if t["proxy"] and os.path.exists(t["proxy"]):
+                os.unlink(t["proxy"])
+        db.execute("DELETE FROM takes WHERE audio_id=?", aid)
+        db.execute("DELETE FROM videos WHERE audio_id=?", aid)
+    db.execute(f"DELETE FROM videos WHERE session_id=? AND path IN ({marks})", session_id, *paths)
+    db.execute(f"DELETE FROM audios WHERE session_id=? AND path IN ({marks})", session_id, *paths)
+
+
+def _ingest_recording(session_id, cfg, folder, files, idx, counts, shared, progress):
+    """Sync one recording's camera files and split it into takes, numbered after idx.
+    Returns the last take's idx."""
     vids = [p for p in files if p.suffix.lower() in media.VIDEO_EXT]
     auds = [p for p in files if p.suffix.lower() in media.AUDIO_EXT]
-    if not vids and not auds:
-        raise RuntimeError("no video or audio files found")
-
-    for t in db.rows("SELECT proxy FROM takes WHERE session_id=?", session_id):
-        if t["proxy"] and os.path.exists(t["proxy"]):
-            os.unlink(t["proxy"])
-    db.execute("DELETE FROM takes WHERE session_id=?", session_id)
-    db.execute("DELETE FROM videos WHERE session_id=?", session_id)
-    db.execute("DELETE FROM audios WHERE session_id=?", session_id)
-
     audios = []
     for p in auds:
         progress(f"Reading {p.name}")
@@ -607,15 +696,17 @@ def ingest(session_id, cfg, progress=lambda m: None):
                 progress(f"Syncing {p.name} to {Path(a['path']).name}")
                 matches_recording = Path(a["path"]).name == recording_data.get("audio_file")
                 marker = sync_time if matches_recording else None
-                off, conf = sync_video(str(p), info["duration"], a["F"], a["path"],
-                                       a["channel"], marker,
-                                       validation_times if matches_recording else (),
-                                       sync_method if matches_recording else None)
-                if best is None or conf > best[2]:
-                    best = (a, off, conf)
-            a, off, conf = best
+                off, conf, how = sync_video(str(p), info["duration"], a["F"], a["path"],
+                                            a["channel"], marker,
+                                            validation_times if matches_recording else (),
+                                            sync_method if matches_recording else None)
+                expected = (None if marker is None
+                            else "chirp" if sync_method == "chirp" else "marker")
+                if best is None or sync_rank(how, conf) > sync_rank(best[3], best[2]):
+                    best = (a, off, conf, how, expected)
+            a, off, conf, how, expected = best
             progress(f"{p.name}: starts {off:+.2f}s into {Path(a['path']).name} "
-                     f"(sync confidence {conf:.0f}{', LOW - check it' if conf < 8 else ''})")
+                     f"({sync_note(how, conf, expected)})")
         else:
             # no separate recorder: the camera's own audio is the mic (e.g. phone + interface)
             ch = media.channel_mode(str(p), info["duration"])
@@ -630,9 +721,7 @@ def ingest(session_id, cfg, progress=lambda m: None):
                         width=info["width"], height=info["height"], fps=info["fps"])
         video_rows.append(vid)
 
-    model = None
     songs = cfg.songs()
-    idx = 0
     for a in audios:
         progress(f"Finding claps in {Path(a['path']).name}")
         claps = detect_claps(a["F"], cfg)
@@ -641,7 +730,6 @@ def ingest(session_id, cfg, progress=lambda m: None):
                   if m.get("kind", "take") == "take"] if recording_matches else []
         default_song = recording_data.get("song", "") if recording_matches else ""
         vids_a = db.rows("SELECT * FROM videos WHERE audio_id=?", a["id"])
-        counts = {}
         if manual:
             kept = []
             if default_song:
@@ -662,9 +750,10 @@ def ingest(session_id, cfg, progress=lambda m: None):
                              **(take_chirp_correction(vids_a, marker_time)
                                 if marker.get("method") == "chirp" else {})})
         else:
-            if claps and model is None:
+            if claps and shared["model"] is None:
                 progress("Loading speech recognition (first run downloads the model)")
-                model = whisper_model(cfg["slate"]["whisper_model"]) or False
+                shared["model"] = whisper_model(cfg["slate"]["whisper_model"]) or False
+            model = shared["model"]
             kept = []
             for c in claps:
                 text, speech = ("", None)
@@ -688,26 +777,18 @@ def ingest(session_id, cfg, progress=lambda m: None):
             song = c["song"] or "Untitled"
             counts[song] = counts.get(song, 0) + 1
             take_no = c["take_no"] or counts[song]
-            clip_in = t["full_in"]
-            clip_out = min(t["full_out"], clip_in + cfg["video"]["default_clip_seconds"])
             idx += 1
             take_videos = media.for_take(vids_a, c)
             db.insert("takes", session_id=session_id, audio_id=a["id"], idx=idx,
                       song=song, take_no=take_no, slate=c["slate"],
                       a_start=t["a_start"], a_end=t["a_end"],
                       full_in=t["full_in"], full_out=t["full_out"],
-                      clip_in=clip_in, clip_out=clip_out,
-                      crop_x=cfg["video"]["default_crop_x"],
+                      videos=json.dumps(videos.master(t["full_in"], t["full_out"])),
                       caption=cfg["caption"]["template"].format(song=song),
                       coverage=media.coverage(take_videos, t["a_start"], t["a_end"]),
                       sync_video_id=c.get("sync_video_id"), sync_delta=c.get("sync_delta"))
 
-    takes = db.rows("SELECT * FROM takes WHERE session_id=? ORDER BY idx", session_id)
-    for n, t in enumerate(takes, 1):
-        prefix = f"Making preview {n} of {len(takes)}"
-        progress(prefix)
-        make_proxy(t, cfg, lambda percent: progress(f"{prefix} · {percent}%"))
-    return len(takes)
+    return idx
 
 
 def make_proxy(take, cfg, progress=None):
